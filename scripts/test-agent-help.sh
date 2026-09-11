@@ -15,7 +15,9 @@ EOF
 
 cat > "$TEMP_ROOT/bin/tailscale" <<'EOF'
 #!/bin/bash
-if [ "${NO_DNS:-false}" = true ]; then
+if [ "${1:-}" = ip ] && [ "${2:-}" = -6 ]; then
+  printf '%s\n' 'fd7a:115c:a1e0::1234:5678'
+elif [ "${NO_DNS:-false}" = true ]; then
   printf '%s\n' '{"Self":{"DNSName":""}}'
 else
   printf '%s\n' '{"Self":{"DNSName":"test-mac.example.ts.net."}}'
@@ -25,6 +27,7 @@ chmod +x "$TEMP_ROOT/bin/tailscale"
 
 cat > "$TEMP_ROOT/bin/fake-sudo" <<EOF
 #!/bin/bash
+printf '%s\n' 'Warning: client version "1.0" != tailscaled server version "2.0"' >&2
 printf '%s\n' "\$*" >> "$TEMP_ROOT/sudo.log"
 shift
 shift
@@ -49,7 +52,8 @@ export SS_ROOT_HELPER="/fake/ss-on-demand"
 printf '%s\n' "SCREEN_SHARING_PORT='17777'" > "$TEMP_ROOT/root-config"
 export SS_ROOT_CONFIG_FILE="$TEMP_ROOT/root-config"
 
-RESULT="$("$REPO_ROOT/bin/agent-screen" on 2 --json)"
+RESULT="$("$REPO_ROOT/bin/agent-screen" on 2 --json 2> "$TEMP_ROOT/agent-screen.err")"
+[ ! -s "$TEMP_ROOT/agent-screen.err" ]
 /usr/bin/python3 -c '
 import json, sys
 data=json.loads(sys.argv[1])
@@ -58,7 +62,8 @@ assert data == {
   "createdLease": True,
   "expiryEpoch": 4102444800,
   "port": 16666,
-  "url": "screens://test-mac:16666",
+  "url": "screens://test-mac.example.ts.net:16666",
+  "ipv6Url": "screens://[fd7a:115c:a1e0::1234:5678]:16666",
 }
 ' "$RESULT"
 
@@ -102,6 +107,7 @@ SCREEN_SHARING_PORT='16666'
 EOF
 cat > "$HELPER_ROOT/tailscale" <<EOF
 #!/bin/bash
+printf '%s\n' 'Warning: client version "1.0" != tailscaled server version "2.0"' >&2
 state='$HELPER_ROOT/mapping'
 if [ "\${1:-}" = serve ] && [ "\${2:-}" = status ]; then
   [ ! -f '$HELPER_ROOT/fail-status' ] || exit 1
@@ -142,8 +148,10 @@ HELPER_ENV=(
   SS_ON_DEMAND_LOGGER_BIN="$HELPER_ROOT/noop"
 )
 
-env "${HELPER_ENV[@]}" "$REPO_ROOT/libexec/ss-on-demand" on 1 > "$HELPER_ROOT/on.out"
+env "${HELPER_ENV[@]}" "$REPO_ROOT/libexec/ss-on-demand" on 1 \
+  > "$HELPER_ROOT/on.out" 2> "$HELPER_ROOT/on.err"
 grep -q '^CREATED_LEASE=true$' "$HELPER_ROOT/on.out"
+[ ! -s "$HELPER_ROOT/on.err" ]
 [ -f "$HELPER_ROOT/mapping" ]
 [ -f "$HELPER_ROOT/state/screen-sharing-lease" ]
 [ "$(stat -f %Lp "$HELPER_ROOT/state/screen-sharing.lock")" = "600" ]

@@ -109,11 +109,28 @@ run_timeout() {
 }
 
 tailscale_as_user() {
+  local stderr_file="$STATE_DIR/tailscale-stderr.$$" status
+  (umask 077 && : > "$stderr_file")
   if [ "$TEST_MODE" = "true" ]; then
-    run_timeout 15 "$TAILSCALE_BIN" "$@"
-    return
+    if run_timeout 15 "$TAILSCALE_BIN" "$@" 2>"$stderr_file"; then
+      status=0
+    else
+      status=$?
+    fi
+  else
+    if run_timeout 15 /usr/bin/sudo -n -u "$INSTALL_USER" -- \
+      "$TAILSCALE_BIN" "$@" 2>"$stderr_file"; then
+      status=0
+    else
+      status=$?
+    fi
   fi
-  run_timeout 15 /usr/bin/sudo -n -u "$INSTALL_USER" -- "$TAILSCALE_BIN" "$@"
+  /usr/bin/awk '
+    /^Warning: client version ".*" != tailscaled server version ".*"$/ { next }
+    { print }
+  ' "$stderr_file" >&2
+  rm -f "$stderr_file"
+  return "$status"
 }
 
 read_expiry() {
