@@ -71,6 +71,15 @@ run_timeout() {
   ' "$seconds" "$@"
 }
 
+run_root_helper() {
+  "$SUDO_BIN" -n "$ROOT_HELPER" "$@" 2> >(
+    /usr/bin/awk '
+      /^Warning: client version ".*" != tailscaled server version ".*"$/ { next }
+      { print }
+    ' >&2
+  )
+}
+
 tailscale_hostname() {
   [ -n "$TAILSCALE_BIN" ] || return 1
   run_timeout 10 "$TAILSCALE_BIN" status --json 2>/dev/null |
@@ -79,7 +88,19 @@ import json, re, sys
 value = ((json.load(sys.stdin).get("Self") or {}).get("DNSName") or "").rstrip(".")
 if not re.fullmatch(r"(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", value):
     raise SystemExit(1)
-print(value.split(".", 1)[0])
+print(value)
+'
+}
+
+tailscale_ipv6() {
+  [ -n "$TAILSCALE_BIN" ] || return 1
+  run_timeout 10 "$TAILSCALE_BIN" ip -6 2>/dev/null |
+    /usr/bin/python3 -c '
+import ipaddress, sys
+values = [line.strip() for line in sys.stdin if line.strip()]
+if len(values) != 1:
+    raise SystemExit(1)
+print(ipaddress.IPv6Address(values[0]))
 '
 }
 
@@ -112,13 +133,13 @@ case "$COMMAND" in
       echo "Could not resolve this machine's Tailscale DNS name; Screen Sharing was not enabled." >&2
       exit 1
     }
-    OUTPUT="$("$SUDO_BIN" -n "$ROOT_HELPER" on "$HOURS")"
+    OUTPUT="$(run_root_helper on "$HOURS")"
     CLEANUP_ON_FAILURE=true
     cleanup_failed_on() {
       local status=$?
       trap - EXIT
       if [ "$status" -ne 0 ] && [ "$CLEANUP_ON_FAILURE" = true ]; then
-        "$SUDO_BIN" -n "$ROOT_HELPER" off >/dev/null 2>&1 || true
+        run_root_helper off >/dev/null 2>&1 || true
       fi
       exit "$status"
     }
@@ -143,19 +164,24 @@ case "$COMMAND" in
     fi
     PORT="$HELPER_PORT"
     URL="screens://$HOSTNAME:$PORT"
+    IPV6="$(tailscale_ipv6 2>/dev/null || true)"
+    IPV6_URL=null
+    [ -z "$IPV6" ] || IPV6_URL="screens://[$IPV6]:$PORT"
     if $JSON; then
-      json_result enabled true createdLease "${CREATED:-false}" expiryEpoch "$EXPIRY" port "$PORT" url "$URL"
+      json_result enabled true createdLease "${CREATED:-false}" expiryEpoch "$EXPIRY" \
+        port "$PORT" url "$URL" ipv6Url "$IPV6_URL"
     else
       OFF_AT="$(date -r "$EXPIRY" '+%Y-%m-%d %H:%M:%S')"
       echo "Screen Sharing is ON until $OFF_AT."
       echo "Open: $URL"
+      [ "$IPV6_URL" = null ] || echo "IPv6 fallback: $IPV6_URL"
       echo "Force off: agent-screen off"
     fi
     CLEANUP_ON_FAILURE=false
     trap - EXIT
     ;;
   off)
-    "$SUDO_BIN" -n "$ROOT_HELPER" off
+    run_root_helper off
     if $JSON; then
       json_result enabled false
     else
@@ -173,14 +199,19 @@ case "$COMMAND" in
     HOSTNAME="$(tailscale_hostname 2>/dev/null || true)"
     URL=null
     [ -n "$HOSTNAME" ] && URL="screens://$HOSTNAME:$PORT"
+    IPV6="$(tailscale_ipv6 2>/dev/null || true)"
+    IPV6_URL=null
+    [ -z "$IPV6" ] || IPV6_URL="screens://[$IPV6]:$PORT"
     if $JSON; then
-      json_result enabled "$ACTIVE" expiryEpoch "$EXPIRY" port "$PORT" url "$URL"
+      json_result enabled "$ACTIVE" expiryEpoch "$EXPIRY" port "$PORT" url "$URL" \
+        ipv6Url "$IPV6_URL"
       exit 0
     fi
     echo "--- bounded lease ---"
     if $ACTIVE; then
       echo "active until $(date -r "$EXPIRY" '+%Y-%m-%d %H:%M:%S')"
       [ "$URL" != null ] && echo "Open: $URL"
+      [ "$IPV6_URL" = null ] || echo "IPv6 fallback: $IPV6_URL"
     else
       echo "(inactive)"
     fi
