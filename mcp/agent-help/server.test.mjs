@@ -189,7 +189,7 @@ test("uses the tmux NATO name from the MCP process pane", async () => {
 });
 
 test("normalizes backend tmux prefixes to the NATO agent name", async () => {
-  for (const backend of ["copilot", "claude", "codex"]) {
+  for (const backend of ["copilot", "claude", "codex", "grok"]) {
     await withServer({ tmuxName: `${backend}-lima` }, async ({ client, body }) => {
       await client.callTool({
         name: "request_help",

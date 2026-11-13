@@ -3,12 +3,13 @@
 A native Windows launcher and macOS remote-host bootstrap for running named AI
 agent sessions with [GitHub Copilot
 CLI](https://github.com/github/copilot-cli), [Claude Code
-CLI](https://docs.claude.com/en/docs/claude-code), or Codex CLI. Choose a
-backend explicitly (`agent-stack copilot alpha`, `agent-stack claude alpha`,
-or `agent-stack codex alpha`). Windows runs each provider natively in an
-isolated named workspace. macOS also keeps the live TUI attachable from other
-devices over [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) and
-`tmux`, with [Termius](https://termius.com) as the terminal client.
+CLI](https://docs.claude.com/en/docs/claude-code), Codex CLI, or Grok Build.
+Choose a backend explicitly (`agent-stack copilot alpha`, `agent-stack claude alpha`,
+`agent-stack codex alpha`, or `agent-stack grok alpha`). Windows runs Copilot,
+Claude, and Codex natively in isolated named workspaces. macOS also keeps the
+live TUI attachable from other devices over [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh)
+and `tmux`, with [Termius](https://termius.com) as the terminal client. Grok
+sessions are macOS-only.
 
 The end state: tap a host in Termius on your phone, land in the same
 agent CLI conversation your laptop left mid-thought.
@@ -38,27 +39,29 @@ section you need from the table of contents.
 ## What you get
 
 - A single multi-call wrapper (`bin/agent`) installed as `agent-stack` plus
-  the descriptive aliases `copilot-agent`, `claude-agent`, and `codex-agent`.
+  the descriptive aliases `copilot-agent`, `claude-agent`, `codex-agent`, and `grok-agent`.
   It launches or reattaches to a named agent session. Keychain unlock, `tmux` session
   management, and best-effort resumption of the previous CLI session
   for that name (Copilot: stable UUID via `--session-id`; Claude:
-  `--continue`; Codex: `resume --last` when the workspace has history) are all
+  `--continue`; Codex: `resume --last` when the workspace has history; Grok:
+  `--continue` when that workspace has a session) are all
   handled.
 
   Each backend has its own workspace root and its own tmux session
-  namespace, so the three never collide:
+  namespace, so the four never collide:
     - `agent-stack copilot alpha` → `$COPILOT_WORKSPACE_BASE/agent-alpha`, tmux `alpha`
     - `agent-stack claude alpha` → `$CLAUDE_WORKSPACE_BASE/agent-alpha`, tmux `claude-alpha`
     - `agent-stack codex alpha` → `$CODEX_WORKSPACE_BASE/agent-alpha`, tmux `codex-alpha`
+    - `agent-stack grok alpha` → `$GROK_WORKSPACE_BASE/agent-alpha`, tmux `grok-alpha`
 
-  Copilot keeps its established unprefixed tmux names. Claude and Codex use
-  backend prefixes, so the three namespaces do not collide. Matching
+  Copilot keeps its established unprefixed tmux names. Claude, Codex, and Grok use
+  backend prefixes, so the four namespaces do not collide. Matching
   pre-release `copilot-<name>` sessions remain attachable but are not created.
 - A one-shot installer for OS-level prerequisites: Homebrew, `tmux`,
   Tailscale (CLI build), and the MagicDNS resolver fix that Homebrew's
   Tailscale formula leaves out.
 - An optional `request_help` MCP tool for Copilot CLI, Claude Code,
-  and Codex CLI. A blocked agent can send one bounded iMessage identified by
+  Codex CLI, and Grok Build. A blocked agent can send one bounded iMessage identified by
   its NATO-alphabet tmux session. The tool opens temporary Screen Sharing and
   includes a clickable `screens://` link using the Mac's actual Tailscale name.
 - Optional installation of [`dfrysinger/dreaming`](https://github.com/dfrysinger/dreaming)
@@ -73,6 +76,7 @@ section you need from the table of contents.
 | Launch or reattach Copilot | `agent-stack copilot <name>` or `copilot-agent <name>` |
 | Launch or reattach Claude | `agent-stack claude <name>` or `claude-agent <name>` |
 | Launch or reattach Codex | `agent-stack codex <name>` or `codex-agent <name>` |
+| Launch or reattach Grok | `agent-stack grok <name>` or `grok-agent <name>` |
 | Enable bounded Screen Sharing | `agent-screen on [1-8]` |
 | Disable Screen Sharing | `agent-screen off` |
 | Inspect Screen Sharing | `agent-screen status` |
@@ -215,13 +219,13 @@ The installer is idempotent — safe to re-run. It:
 
 - Installs Homebrew (if missing), `tmux`, and the Tailscale CLI build.
 - Writes `/etc/resolver/ts.net` (the MagicDNS resolver fix).
-- Detects Copilot CLI, Claude Code, and Codex CLI, then asks which
+- Detects Copilot CLI, Claude Code, Codex CLI, and Grok Build, then asks which
   should receive the optional `request_help` tool.
 - Installs a root-owned Screen Sharing helper whose passwordless
   commands are limited to `on` for one through eight hours and
   `off`. A launchd watchdog enforces the deadline after logout,
   sleep, or reboot.
-- Symlinks `agent-stack`, `copilot-agent`, `claude-agent`, and `codex-agent`
+- Symlinks `agent-stack`, `copilot-agent`, `claude-agent`, `codex-agent`, and `grok-agent`
   into `/usr/local/bin`, all pointing at the same multi-call wrapper
   (`bin/agent`). During upgrade it removes `ca`, `cc`, `co`, and transitional
   `remote-agent` links only when they are owned by this checkout; foreign
@@ -356,6 +360,10 @@ Install whichever backend CLI(s) you plan to use:
   resumes the most recent session for the selected workspace when matching
   history exists.
 
+- **Grok Build** — install Grok and authenticate it normally. The wrapper
+  passes `--continue` when `~/.grok/sessions` already has a session for that
+  workspace. `ALLOW_ALL=true` adds `--permission-mode bypassPermissions`.
+
 Install any combination. The wrapper checks for a backend binary only when
 that backend is launched.
 
@@ -363,8 +371,8 @@ The help-tool selection can also be supplied noninteractively:
 
 ```bash
 AGENT_HELP_RECIPIENT='you@example.com' ./install.sh \
-  --agent-help-clis copilot,claude,codex \
-  --skills-clis copilot,claude,codex \
+  --agent-help-clis copilot,claude,codex,grok \
+  --skills-clis copilot,claude,codex,grok \
   --dreaming \
   --screen-sharing-port 15900 \
   --screen-sharing-hours 1
@@ -382,7 +390,7 @@ CLI's native user-scoped plugin manager. Supply the complete desired set
 noninteractively with:
 
 ```bash
-./install.sh --skills-clis copilot,claude,codex
+./install.sh --skills-clis copilot,claude,codex,grok
 ```
 
 Use `--skills-clis none` or a smaller list to remove only plugins and
@@ -420,10 +428,12 @@ installer asks for all roots and auto-picks smart defaults:
   - Copilot: `~/Library/CloudStorage/Dropbox/copilot-workspace`
   - Claude:  `~/Library/CloudStorage/Dropbox/claude-workspace`
   - Codex:   `~/Library/CloudStorage/Dropbox/codex-workspace`
+  - Grok:    `~/Library/CloudStorage/Dropbox/grok-workspace`
 - **Without Dropbox**:
   - Copilot: `~/copilot-workspace`
   - Claude:  `~/claude-workspace`
   - Codex:   `~/codex-workspace`
+  - Grok:    `~/grok-workspace`
 
 Press Enter to accept a default, or type any path (`~`, `$HOME`, and
 shell expansions all work). Re-running `install.sh` later keeps
@@ -435,11 +445,12 @@ To pick paths non-interactively (or from a script):
 ./install.sh \
   --copilot-workspace-base ~/code/copilot-workspace \
   --claude-workspace-base  ~/code/claude-workspace \
-  --codex-workspace-base   ~/code/codex-workspace
+  --codex-workspace-base   ~/code/codex-workspace \
+  --grok-workspace-base    ~/code/grok-workspace
 ```
 
-This writes `COPILOT_WORKSPACE_BASE`, `CLAUDE_WORKSPACE_BASE`, and
-`CODEX_WORKSPACE_BASE` into
+This writes `COPILOT_WORKSPACE_BASE`, `CLAUDE_WORKSPACE_BASE`,
+`CODEX_WORKSPACE_BASE`, and `GROK_WORKSPACE_BASE` into
 `~/.config/remote-agent-stack/config`. Edit that file directly any
 time to move a workspace base later (you'll have to move existing
 `<name>/` directories under it by hand).
@@ -462,6 +473,12 @@ Codex backend:
 
 ```bash
 agent-stack codex alpha
+```
+
+Grok backend:
+
+```bash
+agent-stack grok alpha
 ```
 
 You should land inside the matching `tmux` session with the backend
@@ -738,16 +755,18 @@ file looks roughly like:
 COPILOT_WORKSPACE_BASE="/Users/you/.../Dropbox/copilot-workspace"  # set during install
 CLAUDE_WORKSPACE_BASE="/Users/you/.../Dropbox/claude-workspace"    # set during install
 CODEX_WORKSPACE_BASE="/Users/you/.../Dropbox/codex-workspace"      # set during install
+GROK_WORKSPACE_BASE="/Users/you/.../Dropbox/grok-workspace"        # set during install
 MAILBOX_INTEGRATION="false"                                        # off by default
 ALLOW_ALL="false"                                                  # off by default
 COPILOT_TASK_WAIT_TIMEOUT_SECONDS="3600"                           # one hour
-AGENT_HELP_CLIS="copilot,claude,codex"                             # complete desired set
+AGENT_HELP_CLIS="copilot,claude,codex,grok"                        # complete desired set
 SCREEN_SHARING_PORT="15900"                                        # Tailscale TCP forward
 DESK_DISPLAY_COUNT="3"                                             # legacy compatibility setting
 SCREEN_SHARING_HOURS="1"                                           # automatic bounded lease
 # COPILOT_BIN="copilot"
 # CLAUDE_BIN="claude"
 # CODEX_BIN="codex"
+# GROK_BIN="grok"
 # AGENT_DIR_PREFIX="agent-"
 # MAILBOX_SCRIPTS_DIR="/absolute/path/to/skills/mailbox/scripts"
 # SESSION_WARN_MB="300"
@@ -765,7 +784,7 @@ supports the three workspace roots and binaries, `AGENT_DIR_PREFIX`,
 `COPILOT_AGENT_MACHINE`. The file is parsed as JSON and is never executed as
 PowerShell.
 
-The three `*_WORKSPACE_BASE` values are whatever you
+On macOS, the four `*_WORKSPACE_BASE` values are whatever you
 picked at install time (Dropbox defaults if Dropbox is installed,
 otherwise backend-specific directories directly under `$HOME`).
 Inside each root, agents live in `agent-<name>/` subdirs (change the
@@ -796,7 +815,8 @@ local or staged Skills candidate.
 `ALLOW_ALL` makes the wrapper skip permission prompts on new-session
 launch — Copilot: `--allow-all` (auto-approves tools, paths, URLs);
 Claude Code: `--dangerously-skip-permissions`; legacy Codex:
-`--dangerously-bypass-approvals-and-sandbox`. Codex rejects that flag on its
+`--dangerously-bypass-approvals-and-sandbox`; Grok:
+`--permission-mode bypassPermissions`. Codex rejects that flag on its
 native remote TUI path, so the mailbox watcher applies the equivalent policy
 to the exact thread before each queued mailbox turn. Interactive Codex turns
 before the first mailbox delivery retain the provider's default policy.
@@ -823,7 +843,7 @@ The first carry-over asks Copilot to approve reading
 Choose "add these directories to the allowed list" and later rotations
 run without prompting.
 
-`COPILOT_BIN`, `CLAUDE_BIN`, and `CODEX_BIN` let you point the wrapper at a specific
+`COPILOT_BIN`, `CLAUDE_BIN`, `CODEX_BIN`, and `GROK_BIN` let you point the wrapper at a specific
 backend binary (e.g., `/opt/homebrew/bin/copilot` or a nightly build).
 
 `AGENT_HELP_CLIS` is the complete managed set. Re-run the installer
@@ -848,6 +868,7 @@ context for any CLI where the tool is registered. The installer no longer adds
 a managed instruction block, and removes any block it previously wrote from:
 
 - Copilot CLI: `~/.copilot/copilot-instructions.md`
+- Grok Build: `~/.grok/rules/agent-help.md`
 - Claude Code: `~/.claude/CLAUDE.md`
 - Codex CLI: `~/.codex/AGENTS.md`
 

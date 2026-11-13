@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 export const PLUGIN_NAME = "dfrysinger-skills";
 export const MARKETPLACE_NAME = "dfrysinger-skills";
 export const SOURCE_REPO = "dfrysinger/skills";
+export const SUPPORTED_CLIS = ["copilot", "claude", "codex", "grok"];
 
 function defaultStatePath(home = homedir()) {
   return join(
@@ -46,7 +47,7 @@ export function readState(path = defaultStatePath()) {
     throw new Error(`invalid skills plugin state at ${path}`);
   }
   for (const cli of Object.keys(state.clis)) {
-    if (!["copilot", "claude", "codex"].includes(cli)) {
+    if (!SUPPORTED_CLIS.includes(cli)) {
       throw new Error(`invalid CLI in skills plugin state: ${cli}`);
     }
   }
@@ -112,7 +113,7 @@ export function parseCliList(value) {
   if (!value || value === "none") return [];
   const result = [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
   for (const cli of result) {
-    if (!["copilot", "claude", "codex"].includes(cli)) {
+    if (!SUPPORTED_CLIS.includes(cli)) {
       throw new Error(`unsupported skills CLI: ${cli}`);
     }
   }
@@ -236,6 +237,41 @@ function codexPlugin(run) {
   };
 }
 
+function jsonList(result, label) {
+  const payload = parseJson(result, label);
+  if (!Array.isArray(payload)) {
+    throw new Error(`${label} returned invalid JSON`);
+  }
+  return payload;
+}
+
+function grokMarketplace(run) {
+  const entries = jsonList(
+    run("grok", ["plugin", "marketplace", "list", "--json"]),
+    "grok marketplace list",
+  );
+  const entry = entries.find((item) => item?.name === MARKETPLACE_NAME);
+  if (!entry) return null;
+  const url = typeof entry.source === "string" ? entry.source : entry.source?.url;
+  return {
+    exactSource: entry.kind === "git" && expectedGitSource(url),
+  };
+}
+
+function grokPlugin(run) {
+  const entries = jsonList(
+    run("grok", ["plugin", "list", "--json"]),
+    "grok plugin list",
+  );
+  const entry = entries.find((item) => item?.name === PLUGIN_NAME);
+  if (!entry) return null;
+  const source = typeof entry.source === "string" ? entry.source : entry.source?.url;
+  return {
+    exactSource:
+      entry.marketplace === MARKETPLACE_NAME || expectedGitSource(source),
+  };
+}
+
 function inventory(cli, home, run) {
   if (cli === "copilot") {
     return { plugin: copilotPlugin(home, run), marketplace: null };
@@ -244,6 +280,12 @@ function inventory(cli, home, run) {
     return {
       plugin: claudePlugin(run),
       marketplace: claudeMarketplace(run),
+    };
+  }
+  if (cli === "grok") {
+    return {
+      plugin: grokPlugin(run),
+      marketplace: grokMarketplace(run),
     };
   }
   return {
@@ -306,6 +348,32 @@ function commandFor(cli, operation) {
       "plugin:remove": [
         "codex",
         ["plugin", "remove", pluginId, "--json"],
+      ],
+    },
+    grok: {
+      "marketplace:add": [
+        "grok",
+        ["plugin", "marketplace", "add", SOURCE_REPO],
+      ],
+      "marketplace:update": [
+        "grok",
+        ["plugin", "marketplace", "update", MARKETPLACE_NAME],
+      ],
+      "marketplace:remove": [
+        "grok",
+        ["plugin", "marketplace", "remove", MARKETPLACE_NAME],
+      ],
+      "plugin:add": [
+        "grok",
+        ["plugin", "install", PLUGIN_NAME, "--trust"],
+      ],
+      "plugin:update": [
+        "grok",
+        ["plugin", "update", PLUGIN_NAME],
+      ],
+      "plugin:remove": [
+        "grok",
+        ["plugin", "uninstall", PLUGIN_NAME, "--confirm"],
       ],
     },
   };
@@ -454,10 +522,7 @@ function reconcileSelected({
         entry.pluginOwned = true;
       },
     });
-    return;
-  }
-  if (!entry.pluginOwned) return;
-  if (cli === "codex") {
+  } else if (entry.pluginOwned && cli === "codex") {
     performMutation({
       cli,
       operation: "plugin:remove",
@@ -482,18 +547,21 @@ function reconcileSelected({
         entry.pluginOwned = true;
       },
     });
-    return;
+  } else if (entry.pluginOwned) {
+    performMutation({
+      cli,
+      operation: "plugin:update",
+      entry,
+      state,
+      statePath,
+      persist,
+      run,
+      finalize: () => {},
+    });
   }
-  performMutation({
-    cli,
-    operation: "plugin:update",
-    entry,
-    state,
-    statePath,
-    persist,
-    run,
-    finalize: () => {},
-  });
+  // Grok leaves plugins disabled until enable, including ones the user
+  // installed earlier. Enable is idempotent and is not an ownership mutation.
+  if (cli === "grok") run("grok", ["plugin", "enable", PLUGIN_NAME]);
 }
 
 function reconcileDeselected({
@@ -586,7 +654,7 @@ export function reconcile({
   const errors = [];
   const residual = [];
   const availability = Object.fromEntries(
-    ["copilot", "claude", "codex"].map((cli) => [cli, commandAvailable(cli, run)]),
+    SUPPORTED_CLIS.map((cli) => [cli, commandAvailable(cli, run)]),
   );
 
   for (const cli of explicitSelected) {
@@ -595,7 +663,7 @@ export function reconcile({
     }
   }
 
-  for (const cli of ["copilot", "claude", "codex"]) {
+  for (const cli of SUPPORTED_CLIS) {
     const enabled = selected.includes(cli);
     const entry = { ...emptyCliState(), ...(state.clis[cli] ?? {}) };
     const tracked = hasManagedState(entry);

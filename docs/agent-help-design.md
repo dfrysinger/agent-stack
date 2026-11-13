@@ -2,7 +2,7 @@
 
 ## Objective
 
-Let a local Copilot CLI, Claude Code, or Codex CLI agent send one bounded
+Let a local Copilot CLI, Claude Code, Codex CLI, or Grok Build agent send one bounded
 iMessage when it needs the Mac owner's login, permission, decision, or other
 human action. Temporarily expose macOS Screen Sharing over Tailscale and include
 a clickable Screens URL derived from the machine's actual Tailscale hostname
@@ -32,7 +32,7 @@ and configured port.
 
 ## Installation and configuration flow
 
-1. The installer detects `copilot`, `claude`, and `codex`.
+1. The installer detects `copilot`, `claude`, `codex`, and `grok`.
 2. Interactive installs ask which detected CLIs should receive agent help.
    `--agent-help-clis` provides an explicit comma-separated noninteractive
    selection; `none` disables the feature. The selection is the complete
@@ -50,7 +50,9 @@ and configured port.
    legacy `sleep ... ss off` lease shape, avoiding PID-reuse termination.
 5. The installer configures an `agent-help` user MCP entry through each
    selected CLI. Scope is explicit: Copilot's user source, Claude's `user`
-   scope, and Codex's global user configuration. Before adding or removing an
+   scope, Codex's global user configuration, and Grok's user configuration
+   (`grok mcp add` / `grok mcp list --json`, falling back to
+   `$GROK_HOME/config.toml`). Before adding or removing an
    entry, it inspects that exact scope and verifies that an existing entry is
    either absent or points at the managed server path. Workspace, project,
    plugin, and built-in entries do not establish ownership. A narrow migration
@@ -62,6 +64,8 @@ and configured port.
    - Copilot CLI: `~/.copilot/copilot-instructions.md`
    - Claude Code: `~/.claude/CLAUDE.md`
    - Codex CLI: `~/.codex/AGENTS.md`
+   - Grok Build: `$GROK_HOME/rules/agent-help.md` (stripped only; Grok does not
+     load a home `AGENTS.md`)
 7. Managed instruction editing requires either no markers or exactly one
    balanced, correctly ordered marker pair. Malformed or duplicate markers
    fail without modifying the file. Writes use a same-directory temporary file
@@ -134,7 +138,8 @@ A missing or invalid Tailscale DNS name omits remote-access advertising.
   channel but cannot prove semantic absence of every possible secret; the
   managed instructions remain part of that policy.
 - The current tmux session must resolve to a NATO agent name. The known
-  `claude-` backend prefix is removed before the name is reported. Missing,
+  `claude-`, `codex-`, or `grok-` backend prefix is removed before the name is
+  reported. Missing,
   invalid, or non-NATO sessions are rejected before any side effect.
 - Identical messages deduplicate for ten minutes; at most three sends are
   reserved per hour. All MCP processes share an exclusive lock covering

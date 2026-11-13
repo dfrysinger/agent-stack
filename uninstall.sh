@@ -2,7 +2,7 @@
 # remote-agent-stack uninstaller
 #
 # Removes the userland artifacts installed by install.sh:
-#   - agent-stack plus copilot-agent, claude-agent, and codex-agent symlinks
+#   - agent-stack plus copilot-agent, claude-agent, codex-agent, and grok-agent symlinks
 #   - agent-screen plus owned retired ca, cc, co, ss, and remote-* symlinks
 #   - /usr/local/bin/vncfix symlink (GUI recovery helper)
 #   - selected CLI agent-help MCP entries + managed instruction blocks
@@ -54,7 +54,7 @@ todo() { printf '  \033[36m→\033[0m %s\n' "$*"; }
 
 remove_agent_commands() {
   local needs_sudo=false name path expected
-  for name in agent-stack copilot-agent claude-agent codex-agent agent-screen ca cc co ss remote-agent remote-screen; do
+  for name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent-screen ca cc co ss remote-agent remote-screen; do
     path="$COMMAND_BIN_DIR/$name"
     case "$name" in
       agent-screen) expected="$SCREEN_SHARING_SRC" ;;

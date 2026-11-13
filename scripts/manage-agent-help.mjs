@@ -139,6 +139,10 @@ function codexConfigPath(home) {
   return join(process.env.CODEX_HOME ?? join(home, ".codex"), "config.toml");
 }
 
+function grokConfigPath(home) {
+  return join(process.env.GROK_HOME ?? join(home, ".grok"), "config.toml");
+}
+
 function codexManagedSection(content) {
   const header = /^\[mcp_servers\.agent-help\]\s*$/m;
   const match = header.exec(content);
@@ -168,6 +172,23 @@ function readEntry(cli, home, available) {
   }
   if (cli === "claude") {
     return parseJsonFile(join(home, ".claude.json")).mcpServers?.["agent-help"] ?? null;
+  }
+  if (cli === "grok") {
+    if (available) {
+      const result = run("grok", ["mcp", "list", "--json"], { allowFailure: true });
+      if (result.status === 0) {
+        const entries = JSON.parse(result.stdout);
+        if (!Array.isArray(entries)) {
+          throw new Error("grok mcp list returned invalid JSON");
+        }
+        const entry = entries.find((item) => item?.name === "agent-help") ?? null;
+        if (!entry) return null;
+        return { command: entry.command ?? null, args: entry.args ?? [] };
+      }
+    }
+    const path = grokConfigPath(home);
+    if (!existsSync(path)) return null;
+    return codexManagedSection(readFileSync(path, "utf8"));
   }
   if (available) {
     const result = run("codex", ["mcp", "get", "agent-help", "--json"], {
@@ -199,6 +220,7 @@ function removeEntry(cli) {
     run("claude", ["mcp", "remove", "--scope", "user", "agent-help"]);
   }
   if (cli === "codex") run("codex", ["mcp", "remove", "agent-help"]);
+  if (cli === "grok") run("grok", ["mcp", "remove", "agent-help"]);
 }
 
 function removeEntryDirect(cli, home) {
@@ -219,7 +241,9 @@ function removeEntryDirect(cli, home) {
     }
     return;
   }
-  const path = resolvedPath(codexConfigPath(home));
+  const path = resolvedPath(
+    cli === "grok" ? grokConfigPath(home) : codexConfigPath(home),
+  );
   const content = readFileSync(path, "utf8");
   const section = codexManagedSection(content);
   if (!section) return;
@@ -258,6 +282,9 @@ function addEntry(cli, nodePath, serverPath) {
   if (cli === "codex") {
     run("codex", ["mcp", "add", "agent-help", "--", nodePath, serverPath]);
   }
+  if (cli === "grok") {
+    run("grok", ["mcp", "add", "agent-help", "--", nodePath, serverPath]);
+  }
 }
 
 function cliAvailable(cli) {
@@ -273,6 +300,9 @@ function instructionPath(cli, home) {
     );
   }
   if (cli === "claude") return join(home, ".claude", "CLAUDE.md");
+  if (cli === "grok") {
+    return join(process.env.GROK_HOME ?? join(home, ".grok"), "rules", "agent-help.md");
+  }
   return join(process.env.CODEX_HOME ?? join(home, ".codex"), "AGENTS.md");
 }
 
@@ -280,7 +310,7 @@ export function parseCliList(value) {
   if (value === "none" || value === "") return [];
   const result = [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
   for (const cli of result) {
-    if (!["copilot", "claude", "codex"].includes(cli)) {
+    if (!["copilot", "claude", "codex", "grok"].includes(cli)) {
       throw new Error(`unsupported agent-help CLI: ${cli}`);
     }
   }
@@ -301,7 +331,7 @@ export function reconcile({
     "agent-help",
     "server.mjs",
   );
-  for (const cli of ["copilot", "claude", "codex"]) {
+  for (const cli of ["copilot", "claude", "codex", "grok"]) {
     const enabled = selected.includes(cli);
     const available = cliAvailable(cli);
     if (enabled && !available) throw new Error(`${cli} was selected but is not installed`);

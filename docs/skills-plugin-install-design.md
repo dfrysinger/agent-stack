@@ -4,7 +4,7 @@
 
 Make `remote-agent-stack/install.sh` install the curated
 [`dfrysinger/skills`](https://github.com/dfrysinger/skills) collection for
-GitHub Copilot CLI, Claude Code, and Codex CLI through each product's supported
+GitHub Copilot CLI, Claude Code, Codex CLI, and Grok Build through each product's supported
 user-scoped plugin mechanism.
 
 The installer must be safe to rerun, update installations it created, preserve
@@ -34,9 +34,14 @@ The repository adds:
   plugin and loads `./skills/`.
 - `.agents/plugins/marketplace.json` so Codex can register the same repository
   as a marketplace and install the same plugin identity.
+- `.grok-plugin/marketplace.json` and `plugins/<name>/.grok-plugin/plugin.json`
+  so Grok can catalog the plugin. `plugins/<name>/skills` is a relative symlink
+  to `../../skills`. Grok does not accept a repository-root plugin source, and
+  it cannot express per-skill exclusions.
 
-The plugin name and version must match across the Claude and Codex plugin
-manifests. Marketplace entries refer to the repository root and use the same
+The plugin name and version must match across the Claude, Codex, and Grok plugin
+manifests. Claude and Codex marketplace entries refer to the repository root.
+The Grok marketplace entry refers to `./plugins/<name>`. All of them use the same
 stable plugin identity.
 
 ## CLI-specific installation
@@ -46,8 +51,9 @@ stable plugin identity.
 | Copilot CLI | `copilot plugin install dfrysinger/skills`, then `copilot plugin update dfrysinger-skills` on owned reruns |
 | Claude Code | use `--scope user` on marketplace add/remove and plugin install/update/uninstall; marketplace update has no scope option and refreshes the registered snapshot; install once, then refresh the marketplace and update the plugin on owned reruns |
 | Codex CLI | add or upgrade the marketplace snapshot, install once, then remove and re-add the owned plugin after an owned marketplace upgrade |
+| Grok Build | `grok plugin marketplace add dfrysinger/skills`, then `grok plugin install dfrysinger-skills --trust` and `grok plugin enable dfrysinger-skills`. Owned reruns update the marketplace and plugin, then enable again. Enable also runs for an exact pre-existing plugin that this installer does not own. Removal is `grok plugin uninstall dfrysinger-skills --confirm`, then marketplace remove when this installer owns that registration and no plugin still depends on it |
 
-The installer exposes `--skills-clis copilot,claude,codex|none`. When no saved
+The installer exposes `--skills-clis copilot,claude,codex,grok|none`. When no saved
 selection or explicit flag exists, an interactive run defaults to all detected
 CLIs. A noninteractive run defaults to all detected CLIs. A CLI explicitly
 selected by the current command line but unavailable or lacking plugin support
@@ -87,8 +93,11 @@ and marketplace lists:
   deselect and uninstall.
 - An artifact created successfully by the reconciler is recorded as owned only
   after the corresponding command succeeds.
-- A same-name Claude or Codex marketplace is reused only when its normalized
-  source is exactly `dfrysinger/skills`. A same-name marketplace pointing to a
+- A same-name Claude, Codex, or Grok marketplace is reused only when its normalized
+  source is exactly `dfrysinger/skills`. A Grok plugin is exact when its
+  marketplace is `dfrysinger-skills` or its source URL normalizes to that
+  repository, including a direct git install whose marketplace field is null.
+  A same-name marketplace pointing to a
   fork, local path, different repository, or pinned foreign ref is a hard
   collision when that CLI is selected for install or update. During deselect
   or uninstall it is foreign: warn, preserve it, and continue.
@@ -163,7 +172,7 @@ cleanup completes.
 ## Deterministic check contract
 
 1. **Manifest consistency**
-   - Setup: read both plugin manifests and both marketplace catalogs.
+   - Setup: read the Copilot, Claude, Codex, and Grok plugin manifests and marketplace catalogs.
    - Pass: names, versions, source roots, and listed skill roots agree.
    - Failure proves: one CLI would install a different package identity or
      version.

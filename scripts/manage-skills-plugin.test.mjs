@@ -22,7 +22,7 @@ function fixture() {
   const home = mkdtempSync(join(tmpdir(), "skills-plugin-manager-"));
   const statePath = join(home, ".local", "state", "remote-agent-stack", "skills-plugin.json");
   const model = {
-    available: new Set(["copilot", "claude", "codex"]),
+    available: new Set(["copilot", "claude", "codex", "grok"]),
     plugin: {},
     marketplace: {},
     calls: [],
@@ -119,6 +119,28 @@ function fixture() {
           : [],
       }));
     }
+    if (command === "grok" && args.join(" ") === "plugin marketplace list --json") {
+      return result(JSON.stringify(
+        model.marketplace.grok
+          ? [{
+            name: MARKETPLACE_NAME,
+            kind: "git",
+            source: { url: model.marketplace.grok, branch: "main" },
+          }]
+          : [],
+      ));
+    }
+    if (command === "grok" && args.join(" ") === "plugin list --json") {
+      return result(JSON.stringify(
+        model.plugin.grok
+          ? [{
+            name: PLUGIN_NAME,
+            marketplace: model.plugin.grok.marketplace,
+            source: model.plugin.grok.source,
+          }]
+          : [],
+      ));
+    }
 
     if (command === "copilot" && args[1] === "install") {
       model.plugin.copilot = "dfrysinger/skills";
@@ -141,6 +163,19 @@ function fixture() {
       model.plugin.codex = null;
     } else if (command === "codex" && args[2] === "remove") {
       model.marketplace.codex = null;
+    } else if (command === "grok" && args[1] === "marketplace" && args[2] === "add") {
+      model.marketplace.grok = "https://github.com/dfrysinger/skills.git";
+    } else if (command === "grok" && args[1] === "marketplace" && args[2] === "remove") {
+      model.marketplace.grok = null;
+    } else if (command === "grok" && args[1] === "install") {
+      model.plugin.grok = {
+        marketplace: MARKETPLACE_NAME,
+        source: "/cache/plugins/dfrysinger-skills",
+      };
+    } else if (command === "grok" && args[1] === "uninstall") {
+      model.plugin.grok = null;
+    } else if (command === "grok" && args[1] === "enable") {
+      model.grokEnabled = true;
     }
     return result("{}");
   }
@@ -155,6 +190,7 @@ test("parses supported CLI sets", () => {
     "codex",
   ]);
   assert.deepEqual(parseCliList("none"), []);
+  assert.deepEqual(parseCliList("grok,grok"), ["grok"]);
   assert.throws(() => parseCliList("other"));
 });
 
@@ -401,6 +437,136 @@ test("preserves tracked state when a deselected CLI inventory fails", () => {
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.residual, ["claude"]);
   assert.equal(readState(context.statePath).clis.claude.pluginOwned, true);
+});
+
+test("installs, enables, updates, and removes an owned Grok plugin", () => {
+  const context = fixture();
+  reconcile({
+    selected: ["grok"],
+    explicitSelected: ["grok"],
+    ...context,
+  });
+  let state = readState(context.statePath);
+  assert.equal(state.clis.grok.pluginOwned, true);
+  assert.equal(state.clis.grok.marketplaceOwned, true);
+  assert.equal(context.model.grokEnabled, true);
+  assert.equal(
+    context.model.calls.includes("grok plugin marketplace add dfrysinger/skills"),
+    true,
+  );
+  assert.equal(
+    context.model.calls.includes(`grok plugin install ${PLUGIN_NAME} --trust`),
+    true,
+  );
+  assert.equal(
+    context.model.calls.includes(`grok plugin enable ${PLUGIN_NAME}`),
+    true,
+  );
+
+  context.model.calls.length = 0;
+  context.model.grokEnabled = false;
+  reconcile({ selected: ["grok"], ...context });
+  assert.equal(
+    context.model.calls.includes(
+      `grok plugin marketplace update ${MARKETPLACE_NAME}`,
+    ),
+    true,
+  );
+  assert.equal(
+    context.model.calls.includes(`grok plugin update ${PLUGIN_NAME}`),
+    true,
+  );
+  assert.equal(
+    context.model.calls.includes(`grok plugin enable ${PLUGIN_NAME}`),
+    true,
+  );
+  assert.equal(
+    context.model.calls.includes(`grok plugin install ${PLUGIN_NAME} --trust`),
+    false,
+  );
+
+  reconcile({ selected: [], ...context });
+  assert.equal(context.model.plugin.grok, null);
+  assert.equal(context.model.marketplace.grok, null);
+  assert.equal(existsSync(context.statePath), false);
+});
+
+test("enables an exact pre-existing Grok plugin without claiming it", () => {
+  const context = fixture();
+  context.model.marketplace.grok = "https://github.com/dfrysinger/skills.git";
+  context.model.plugin.grok = {
+    marketplace: MARKETPLACE_NAME,
+    source: "/cache/plugins/dfrysinger-skills",
+  };
+
+  reconcile({ selected: ["grok"], explicitSelected: ["grok"], ...context });
+  assert.equal(existsSync(context.statePath), false);
+  assert.equal(context.model.grokEnabled, true);
+  assert.equal(
+    context.model.calls.some((call) => call.includes("plugin install")),
+    false,
+  );
+
+  const direct = fixture();
+  direct.model.plugin.grok = {
+    marketplace: null,
+    source: "https://github.com/dfrysinger/skills.git",
+  };
+  reconcile({ selected: ["grok"], explicitSelected: ["grok"], ...direct });
+  assert.equal(readState(direct.statePath).clis.grok.pluginOwned, false);
+  assert.equal(readState(direct.statePath).clis.grok.marketplaceOwned, true);
+  assert.equal(direct.model.grokEnabled, true);
+  assert.equal(
+    direct.model.calls.includes("grok plugin marketplace add dfrysinger/skills"),
+    true,
+  );
+  assert.equal(
+    direct.model.calls.some((call) => call.includes("plugin install")),
+    false,
+  );
+
+  direct.model.calls.length = 0;
+  reconcile({ selected: [], ...direct });
+  assert.equal(
+    direct.model.plugin.grok.source,
+    "https://github.com/dfrysinger/skills.git",
+  );
+  assert.equal(
+    direct.model.calls.some((call) =>
+      call.includes("plugin uninstall") || call.includes("marketplace remove")
+    ),
+    false,
+  );
+  assert.equal(readState(direct.statePath).clis.grok.marketplaceOwned, true);
+});
+
+test("refuses a foreign Grok marketplace or plugin", () => {
+  const marketplace = fixture();
+  marketplace.model.marketplace.grok = "https://github.com/someone/fork.git";
+  const marketplaceResult = reconcile({
+    selected: ["grok"],
+    explicitSelected: ["grok"],
+    ...marketplace,
+  });
+  assert.equal(marketplaceResult.errors.length, 1);
+  assert.equal(
+    marketplace.model.calls.some((call) => call.includes("plugin install")),
+    false,
+  );
+
+  const plugin = fixture();
+  plugin.model.marketplace.grok = "https://github.com/dfrysinger/skills.git";
+  plugin.model.plugin.grok = {
+    marketplace: "someone-else",
+    source: "/cache/plugins/dfrysinger-skills",
+  };
+  const pluginResult = reconcile({
+    selected: ["grok"],
+    explicitSelected: ["grok"],
+    ...plugin,
+  });
+  assert.equal(pluginResult.errors.length, 1);
+  assert.equal(plugin.model.grokEnabled, undefined);
 });
 
 test("requires plugin support only for explicitly selected CLIs", () => {

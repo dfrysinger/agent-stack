@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# agent — launch or attach to a named Copilot, Claude, or Codex session
+# agent — launch or attach to a named Copilot, Claude, Codex, or Grok session
 #
-# The canonical command selects a backend explicitly. The three long aliases
+# The canonical command selects a backend explicitly. The long aliases
 # select it from their invocation name:
-#   agent-stack <copilot|claude|codex> <name>
+#   agent-stack <copilot|claude|codex|grok> <name>
 #   copilot-agent <name>
 #   claude-agent <name>
 #   codex-agent <name>
+#   grok-agent <name>
 #
 # Each backend has a separate workspace root and tmux namespace.
 #
@@ -14,9 +15,11 @@
 #   COPILOT_WORKSPACE_BASE   default: ~/Library/CloudStorage/Dropbox/copilot-workspace
 #   CLAUDE_WORKSPACE_BASE    default: ~/Library/CloudStorage/Dropbox/claude-workspace
 #   CODEX_WORKSPACE_BASE     default: ~/Library/CloudStorage/Dropbox/codex-workspace
+#   GROK_WORKSPACE_BASE      default: ~/Library/CloudStorage/Dropbox/grok-workspace
 #   COPILOT_BIN              default: copilot
 #   CLAUDE_BIN               default: claude
 #   CODEX_BIN                default: codex
+#   GROK_BIN                 default: grok
 #   AGENT_DIR_PREFIX         default: agent-
 #   COPILOT_TASK_WAIT_TIMEOUT_SECONDS
 #                            default: 3600
@@ -24,6 +27,7 @@
 #     copilot: --allow-all
 #     claude : --dangerously-skip-permissions
 #     codex  : --dangerously-bypass-approvals-and-sandbox
+#     grok   : --permission-mode bypassPermissions
 #   MAILBOX_INTEGRATION      default: false
 #   MAILBOX_SCRIPTS_DIR      optional absolute mailbox scripts directory
 #   SESSION_WARN_MB          default: 300  (copilot only; 0 disables)
@@ -318,13 +322,14 @@ INVOCATION="$(basename "$0")"
 
 usage_global() {
   cat <<USAGE
-Usage: $INVOCATION <copilot|claude|codex> <Name>
+Usage: $INVOCATION <copilot|claude|codex|grok> <Name>
   Launch or reattach to a named agent session.
 
 Examples:
   $INVOCATION copilot alpha
   $INVOCATION claude alpha
   $INVOCATION codex alpha
+  $INVOCATION grok alpha
 
 Options:
   -h, --help   Show this help and exit.
@@ -350,7 +355,8 @@ Options:
 Config:
   ~/.config/remote-agent-stack/config
   Env: COPILOT_WORKSPACE_BASE, CLAUDE_WORKSPACE_BASE, CODEX_WORKSPACE_BASE,
-       COPILOT_BIN, CLAUDE_BIN, CODEX_BIN, AGENT_DIR_PREFIX, ALLOW_ALL,
+       GROK_WORKSPACE_BASE, COPILOT_BIN, CLAUDE_BIN, CODEX_BIN, GROK_BIN,
+       AGENT_DIR_PREFIX, ALLOW_ALL,
        MAILBOX_INTEGRATION, MAILBOX_SCRIPTS_DIR,
        COPILOT_TASK_WAIT_TIMEOUT_SECONDS
 USAGE
@@ -364,7 +370,7 @@ case "$INVOCATION" in
         usage_global
         exit 0
         ;;
-      copilot|claude|codex)
+      copilot|claude|codex|grok)
         BACKEND="$1"
         shift
         ;;
@@ -377,11 +383,13 @@ case "$INVOCATION" in
   copilot-agent) BACKEND="copilot" ;;
   claude-agent)  BACKEND="claude" ;;
   codex-agent)   BACKEND="codex" ;;
+  grok-agent)    BACKEND="grok" ;;
   ca|cc|co)
     echo "'$INVOCATION' is retired; use agent-stack or a descriptive backend alias." >&2
     echo "  agent-stack copilot <Name>  or  copilot-agent <Name>" >&2
     echo "  agent-stack claude <Name>   or  claude-agent <Name>" >&2
     echo "  agent-stack codex <Name>    or  codex-agent <Name>" >&2
+    echo "  agent-stack grok <Name>     or  grok-agent <Name>" >&2
     exit 2
     ;;
   *)
@@ -437,9 +445,11 @@ fi
 : "${COPILOT_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/copilot-workspace}"
 : "${CLAUDE_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/claude-workspace}"
 : "${CODEX_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/codex-workspace}"
+: "${GROK_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/grok-workspace}"
 : "${COPILOT_BIN:=copilot}"
 : "${CLAUDE_BIN:=claude}"
 : "${CODEX_BIN:=codex}"
+: "${GROK_BIN:=grok}"
 : "${AGENT_DIR_PREFIX:=agent-}"
 : "${SESSION_WARN_MB:=300}"
 : "${COPILOT_TASK_WAIT_TIMEOUT_SECONDS=3600}"
@@ -459,6 +469,11 @@ case "$BACKEND" in
     AGENT_BIN="$CODEX_BIN"
     WORKSPACE_BASE="$CODEX_WORKSPACE_BASE"
     SESSION_PREFIX="codex-"
+    ;;
+  grok)
+    AGENT_BIN="$GROK_BIN"
+    WORKSPACE_BASE="$GROK_WORKSPACE_BASE"
+    SESSION_PREFIX="grok-"
     ;;
 esac
 
@@ -507,7 +522,8 @@ if [ "${MAILBOX_INTEGRATION:-false}" = "true" ]; then
       "$HOME/.copilot/installed-plugins/_direct/dfrysinger--skills/skills/mailbox/scripts/mailbox-poke.sh" \
       "$HOME/.claude/plugins/repos/dfrysinger/skills/skills/mailbox/scripts/mailbox-poke.sh" \
       "$HOME/code/skills/skills/mailbox/scripts/mailbox-poke.sh" \
-      "$HOME/.copilot/skills/mailbox/scripts/mailbox-poke.sh"; do
+      "$HOME/.copilot/skills/mailbox/scripts/mailbox-poke.sh" \
+      "$HOME/.grok/installed-plugins/"*/skills/mailbox/scripts/mailbox-poke.sh; do
       [ -x "$_p" ] && { MAILBOX_POKE="$_p"; break; }
     done
   fi
@@ -1126,6 +1142,62 @@ PY
       if [ "${ALLOW_ALL:-false}" = "true" ]; then
         CMD="$CMD --dangerously-bypass-approvals-and-sandbox"
       fi
+    fi
+    ;;
+
+  grok)
+    # Grok stores sessions at ~/.grok/sessions/<url-encoded-cwd>/<id>/.
+    # `grok --continue` resumes the newest session for this workspace.
+    # Paths whose encoded form exceeds 255 bytes use a slug plus hash and a
+    # sibling .cwd file; check that form too.
+    HAS_SESSION=false
+    GROK_HOME_DIR="${GROK_HOME:-$HOME/.grok}"
+    if [ -d "$GROK_HOME_DIR/sessions" ] &&
+       python3 - "$GROK_HOME_DIR/sessions" "$DIR" <<'PY'
+import os
+import sys
+import urllib.parse
+
+root, expected_cwd = sys.argv[1:]
+
+def has_summary(path):
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return False
+    for name in names:
+        if os.path.isfile(os.path.join(path, name, "summary.json")):
+            return True
+    return False
+
+encoded = urllib.parse.quote(expected_cwd, safe="")
+if has_summary(os.path.join(root, encoded)):
+    raise SystemExit(0)
+try:
+    groups = os.listdir(root)
+except OSError:
+    raise SystemExit(1)
+for group in groups:
+    cwd_file = os.path.join(root, group, ".cwd")
+    try:
+        with open(cwd_file, encoding="utf-8") as stream:
+            recorded = stream.read().strip()
+    except OSError:
+        continue
+    if recorded == expected_cwd and has_summary(os.path.join(root, group)):
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+    then
+      HAS_SESSION=true
+    fi
+
+    CMD="env -u COPILOT_TASK_WAIT_TIMEOUT_SECONDS$MAILBOX_SCRIPTS_ENV MAILBOX_SELF_ADDRESS=$MAILBOX_SELF_ADDRESS_Q $AGENT_BIN"
+    if [ "$HAS_SESSION" = "true" ]; then
+      CMD="$CMD --continue"
+    fi
+    if [ "${ALLOW_ALL:-false}" = "true" ]; then
+      CMD="$CMD --permission-mode bypassPermissions"
     fi
     ;;
 esac

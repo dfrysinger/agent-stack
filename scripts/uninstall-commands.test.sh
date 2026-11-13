@@ -8,7 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 BIN_DIR="$TMP/bin"
 mkdir -p "$BIN_DIR"
-for name in agent-stack copilot-agent claude-agent codex-agent ca cc co remote-agent; do
+for name in agent-stack copilot-agent claude-agent codex-agent grok-agent ca cc co remote-agent; do
   ln -s "$ROOT/bin/agent" "$BIN_DIR/$name"
 done
 ln -s "$ROOT/bin/agent-screen" "$BIN_DIR/agent-screen"
@@ -20,7 +20,7 @@ touch "$TMP/non-command-artifact"
 
 REMOTE_AGENT_STACK_BIN_DIR="$BIN_DIR" "$ROOT/uninstall.sh" --commands-only >/dev/null
 
-for name in agent-stack copilot-agent claude-agent codex-agent agent-screen remote-agent remote-screen ca co ss; do
+for name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent-screen remote-agent remote-screen ca co ss; do
   [ ! -e "$BIN_DIR/$name" ]
 done
 [ "$(readlink "$BIN_DIR/cc")" = "$TMP/foreign" ]

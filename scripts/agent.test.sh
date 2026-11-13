@@ -29,11 +29,11 @@ if os.WIFSIGNALED(status):
 raise SystemExit(1)
 PYTHON
 
-for name in agent-stack copilot-agent claude-agent codex-agent agent ca cc co remote-agent mystery-agent; do
+for name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent ca cc co remote-agent mystery-agent; do
   ln -s "$WRAPPER" "$BIN_DIR/$name"
 done
 
-for name in copilot claude; do
+for name in copilot claude grok; do
   printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN_DIR/$name"
   chmod +x "$BIN_DIR/$name"
 done
@@ -140,7 +140,8 @@ chmod +x "$BIN_DIR/tmux"
 COPILOT_BASE="$TMP/copilot-workspace"
 CLAUDE_BASE="$TMP/claude-workspace"
 CODEX_BASE="$TMP/codex-workspace"
-mkdir -p "$COPILOT_BASE" "$CLAUDE_BASE" "$CODEX_BASE"
+GROK_BASE="$TMP/grok-workspace"
+mkdir -p "$COPILOT_BASE" "$CLAUDE_BASE" "$CODEX_BASE" "$GROK_BASE"
 
 run_agent() {
   env -u TMUX \
@@ -155,6 +156,7 @@ run_agent() {
     COPILOT_WORKSPACE_BASE="$COPILOT_BASE" \
     CLAUDE_WORKSPACE_BASE="$CLAUDE_BASE" \
     CODEX_WORKSPACE_BASE="$CODEX_BASE" \
+    GROK_WORKSPACE_BASE="$GROK_BASE" \
     SESSION_WARN_MB=0 \
     "$@"
 }
@@ -171,6 +173,7 @@ run_agent_without_tmux() {
     COPILOT_WORKSPACE_BASE="$COPILOT_BASE" \
     CLAUDE_WORKSPACE_BASE="$CLAUDE_BASE" \
     CODEX_WORKSPACE_BASE="$CODEX_BASE" \
+    GROK_WORKSPACE_BASE="$GROK_BASE" \
     SESSION_WARN_MB=0 \
     "$@"
 }
@@ -229,7 +232,7 @@ assert_fails_with() {
 }
 
 run_agent "$BIN_DIR/agent-stack" --help >/dev/null
-for backend in copilot claude codex; do
+for backend in copilot claude codex grok; do
   run_agent "$BIN_DIR/agent-stack" "$backend" --help >/dev/null
   run_agent "$BIN_DIR/$backend-agent" --help >/dev/null
 done
@@ -246,7 +249,7 @@ assert_fails_with 2 "$BIN_DIR/co" alpha
 assert_contains "$TMP/stderr" "'co' is retired"
 assert_fails_with 2 "$BIN_DIR/mystery-agent" alpha
 
-for backend in copilot claude codex; do
+for backend in copilot claude codex grok; do
   reset_tmux
   run_agent "$BIN_DIR/agent-stack" "$backend" alpha
   expected_session="$backend-alpha"
@@ -264,6 +267,9 @@ for backend in copilot claude codex; do
   fi
   if [ "$backend" = "codex" ]; then
     assert_not_contains "$LOG" "resume --last"
+  fi
+  if [ "$backend" = "grok" ]; then
+    assert_not_contains "$LOG" "--continue"
   fi
 
   canonical_log="$(cat "$LOG")"
@@ -762,6 +768,35 @@ assert_not_contains "$NATIVE_ENV_LOG" "token-on-env-argv"
 rm "$BIN_DIR/env"
 
 reset_tmux
+mkdir -p "$HOME_DIR/.grok/sessions/other-workspace/session-1"
+printf '%s\n' "$GROK_BASE/agent-other" > "$HOME_DIR/.grok/sessions/other-workspace/.cwd"
+printf '{}\n' > "$HOME_DIR/.grok/sessions/other-workspace/session-1/summary.json"
+run_agent "$BIN_DIR/agent-stack" grok alpha
+assert_not_contains "$LOG" "--continue"
+
+reset_tmux
+python3 - "$HOME_DIR/.grok/sessions" "$GROK_BASE/agent-alpha" <<'PY'
+import os
+import sys
+import urllib.parse
+
+root, cwd = sys.argv[1:]
+session = os.path.join(root, urllib.parse.quote(cwd, safe=""), "session-1")
+os.makedirs(session, exist_ok=True)
+with open(os.path.join(session, "summary.json"), "w", encoding="utf-8") as stream:
+    stream.write("{}\n")
+PY
+run_agent "$BIN_DIR/agent-stack" grok alpha
+assert_contains "$LOG" "grok --continue"
+
+reset_tmux
+mkdir -p "$HOME_DIR/.grok/sessions/slug-hash/session-1"
+printf '%s\n' "$GROK_BASE/agent-slug" > "$HOME_DIR/.grok/sessions/slug-hash/.cwd"
+printf '{}\n' > "$HOME_DIR/.grok/sessions/slug-hash/session-1/summary.json"
+run_agent "$BIN_DIR/agent-stack" grok slug
+assert_contains "$LOG" "grok --continue"
+
+reset_tmux
 mkdir -p "$TMP/config/remote-agent-stack"
 cat > "$TMP/config/remote-agent-stack/config" <<'EOF'
 COPILOT_TASK_WAIT_TIMEOUT_SECONDS="1200"
@@ -793,13 +828,14 @@ assert_contains "$TMP/stderr" "COPILOT_TASK_WAIT_TIMEOUT_SECONDS must be a posit
 [ ! -s "$LOG" ]
 rm -f "$TMP/config/remote-agent-stack/config"
 
-for backend in copilot claude codex; do
+for backend in copilot claude codex grok; do
   reset_tmux
   ALLOW_ALL=true run_agent "$BIN_DIR/agent-stack" "$backend" permissions
   case "$backend" in
     copilot) flag="--allow-all" ;;
     claude) flag="--dangerously-skip-permissions" ;;
     codex) flag="--dangerously-bypass-approvals-and-sandbox" ;;
+    grok) flag="--permission-mode bypassPermissions" ;;
   esac
   assert_contains "$LOG" "$flag"
 done

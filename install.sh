@@ -25,6 +25,7 @@ set -euo pipefail
 COPILOT_WORKSPACE_BASE_ARG=""
 CLAUDE_WORKSPACE_BASE_ARG=""
 CODEX_WORKSPACE_BASE_ARG=""
+GROK_WORKSPACE_BASE_ARG=""
 AGENT_HELP_CLIS_ARG=""
 SKILLS_CLIS_ARG=""
 DREAMING_ARG=""
@@ -45,10 +46,12 @@ Options:
                                  (parent dir for agent-<name>/ subdirs).
   --codex-workspace-base   PATH  Where codex agent workspaces live
                                  (parent dir for agent-<name>/ subdirs).
+  --grok-workspace-base    PATH  Where grok agent workspaces live
+                                 (parent dir for agent-<name>/ subdirs).
   --agent-help-clis LIST          Complete desired set of CLIs to configure:
-                                 copilot,claude,codex or none.
+                                 copilot,claude,codex,grok or none.
   --skills-clis LIST              Complete desired set for dfrysinger-skills:
-                                 copilot,claude,codex or none.
+                                 copilot,claude,codex,grok or none.
   --dreaming                      Install and enable the headless Dreaming
                                  service for Copilot CLI.
   --no-dreaming                   Disable an owned Dreaming service.
@@ -84,6 +87,11 @@ while [ $# -gt 0 ]; do
       CODEX_WORKSPACE_BASE_ARG="$2"; shift 2 ;;
     --codex-workspace-base=*)
       CODEX_WORKSPACE_BASE_ARG="${1#*=}"; shift ;;
+    --grok-workspace-base)
+      [ $# -ge 2 ] || { echo "--grok-workspace-base requires a path" >&2; exit 2; }
+      GROK_WORKSPACE_BASE_ARG="$2"; shift 2 ;;
+    --grok-workspace-base=*)
+      GROK_WORKSPACE_BASE_ARG="${1#*=}"; shift ;;
     --agent-help-clis)
       [ $# -ge 2 ] || { echo "--agent-help-clis requires a list" >&2; exit 2; }
       AGENT_HELP_CLIS_ARG="$2"; shift 2 ;;
@@ -252,7 +260,7 @@ done
 bold "Agent help MCP"
 
 DETECTED_AGENT_HELP_LIST=""
-for cli in copilot claude codex; do
+for cli in copilot claude codex grok; do
   if have "$cli"; then
     [ -n "$DETECTED_AGENT_HELP_LIST" ] && DETECTED_AGENT_HELP_LIST="$DETECTED_AGENT_HELP_LIST,"
     DETECTED_AGENT_HELP_LIST="$DETECTED_AGENT_HELP_LIST$cli"
@@ -297,7 +305,7 @@ while [ -n "$remaining_clis" ]; do
     remaining_clis="${remaining_clis#*,}"
   fi
   [ -n "$cli" ] || fail "agent-help CLI list contains an empty item"
-  case "$cli" in copilot|claude|codex) ;; *) fail "unsupported agent-help CLI: $cli" ;; esac
+  case "$cli" in copilot|claude|codex|grok) ;; *) fail "unsupported agent-help CLI: $cli" ;; esac
   have "$cli" || fail "$cli was selected for agent help but is not installed"
 done
 [ -n "$AGENT_HELP_CLIS_RESOLVED" ] && ok "agent help CLIs: $AGENT_HELP_CLIS_RESOLVED" ||
@@ -337,7 +345,7 @@ fi
 bold "dfrysinger skills plugin"
 
 DETECTED_SKILLS_LIST=""
-for cli in copilot claude codex; do
+for cli in copilot claude codex grok; do
   if have "$cli"; then
     [ -n "$DETECTED_SKILLS_LIST" ] && DETECTED_SKILLS_LIST="$DETECTED_SKILLS_LIST,"
     DETECTED_SKILLS_LIST="$DETECTED_SKILLS_LIST$cli"
@@ -380,7 +388,7 @@ while [ -n "$remaining_clis" ]; do
     remaining_clis="${remaining_clis#*,}"
   fi
   [ -n "$cli" ] || fail "skills CLI list contains an empty item"
-  case "$cli" in copilot|claude|codex) ;; *) fail "unsupported skills CLI: $cli" ;; esac
+  case "$cli" in copilot|claude|codex|grok) ;; *) fail "unsupported skills CLI: $cli" ;; esac
 done
 [ -n "$SKILLS_CLIS_RESOLVED" ] && ok "skills CLIs: $SKILLS_CLIS_RESOLVED" ||
   skip "dfrysinger-skills disabled"
@@ -547,7 +555,7 @@ if [ ! -d /usr/local/bin ]; then
   NEED_USRLOCALBIN_MKDIR=true
 fi
 
-for _name in agent-stack copilot-agent claude-agent codex-agent agent-screen; do
+for _name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent-screen; do
   _dst="/usr/local/bin/$_name"
   if [ "$_name" = "agent-screen" ]; then
     _expected="$SCREEN_SHARING_SRC"
@@ -837,6 +845,7 @@ fi
 #   copilot: $COPILOT_WORKSPACE_BASE/agent-<name>
 #   claude : $CLAUDE_WORKSPACE_BASE/agent-<name>
 #   codex  : $CODEX_WORKSPACE_BASE/agent-<name>
+#   grok   : $GROK_WORKSPACE_BASE/agent-<name>
 
 bold "Workspace bases"
 
@@ -883,6 +892,7 @@ PY
 EXISTING_COPILOT_WORKSPACE_BASE="$(_read_config_var COPILOT_WORKSPACE_BASE)"
 EXISTING_CLAUDE_WORKSPACE_BASE="$(_read_config_var CLAUDE_WORKSPACE_BASE)"
 EXISTING_CODEX_WORKSPACE_BASE="$(_read_config_var CODEX_WORKSPACE_BASE)"
+EXISTING_GROK_WORKSPACE_BASE="$(_read_config_var GROK_WORKSPACE_BASE)"
 EXISTING_LEGACY_WORKSPACE_BASE="$(_read_config_var WORKSPACE_BASE)"
 EXISTING_COPILOT_TASK_WAIT_TIMEOUT_SECONDS="$(
   _read_config_positive_integer COPILOT_TASK_WAIT_TIMEOUT_SECONDS
@@ -910,11 +920,13 @@ if [ -d "$HOME/Library/CloudStorage/Dropbox" ]; then
   COPILOT_SMART_DEFAULT="$HOME/Library/CloudStorage/Dropbox/copilot-workspace"
   CLAUDE_SMART_DEFAULT="$HOME/Library/CloudStorage/Dropbox/claude-workspace"
   CODEX_SMART_DEFAULT="$HOME/Library/CloudStorage/Dropbox/codex-workspace"
+  GROK_SMART_DEFAULT="$HOME/Library/CloudStorage/Dropbox/grok-workspace"
   SMART_DEFAULT_REASON="Dropbox detected — workspaces will sync across Macs"
 else
   COPILOT_SMART_DEFAULT="$HOME/copilot-workspace"
   CLAUDE_SMART_DEFAULT="$HOME/claude-workspace"
   CODEX_SMART_DEFAULT="$HOME/codex-workspace"
+  GROK_SMART_DEFAULT="$HOME/grok-workspace"
   SMART_DEFAULT_REASON="no Dropbox found"
 fi
 
@@ -962,6 +974,10 @@ _resolve_workspace_base codex "$CODEX_WORKSPACE_BASE_ARG" \
   "$EXISTING_CODEX_WORKSPACE_BASE" "$CODEX_SMART_DEFAULT"
 CODEX_WORKSPACE_BASE_RESOLVED="$RESOLVED_WS"
 
+_resolve_workspace_base grok "$GROK_WORKSPACE_BASE_ARG" \
+  "$EXISTING_GROK_WORKSPACE_BASE" "$GROK_SMART_DEFAULT"
+GROK_WORKSPACE_BASE_RESOLVED="$RESOLVED_WS"
+
 # ---- mailbox integration prompt -------------------------------------------
 #
 # The optional dfrysinger-skills `mailbox` skill lets one named agent send
@@ -975,7 +991,14 @@ bold "Mailbox integration (optional)"
 # suggest yes; else no.
 MAILBOX_COPILOT_PATH="$HOME/.copilot/installed-plugins/_direct/dfrysinger--skills/skills/mailbox"
 MAILBOX_CLAUDE_PATH="$HOME/.claude/plugins/repos/dfrysinger/skills/skills/mailbox"
-if [ -d "$MAILBOX_COPILOT_PATH" ] || [ -d "$MAILBOX_CLAUDE_PATH" ]; then
+MAILBOX_GROK_PRESENT=false
+for _mailbox in "$HOME/.grok/installed-plugins/"*/skills/mailbox; do
+  if [ -d "$_mailbox" ]; then
+    MAILBOX_GROK_PRESENT=true
+    break
+  fi
+done
+if [ -d "$MAILBOX_COPILOT_PATH" ] || [ -d "$MAILBOX_CLAUDE_PATH" ] || $MAILBOX_GROK_PRESENT; then
   MAILBOX_DEFAULT="yes"
   MAILBOX_DEFAULT_REASON="dfrysinger-skills/mailbox plugin already installed"
 else
@@ -1075,20 +1098,23 @@ cat > "$CONFIG_DIR/config" <<EOF
 # remote-agent-stack — agent wrapper config
 # Re-generated by install.sh; safe to edit by hand.
 #
-# One wrapper (bin/agent) serves three backends:
+# One wrapper (bin/agent) serves four backends:
 #   agent-stack copilot <Name> or copilot-agent <Name>
 #   agent-stack claude  <Name> or claude-agent <Name>
 #   agent-stack codex   <Name> or codex-agent <Name>
+#   agent-stack grok    <Name> or grok-agent <Name>
 
 # Where each backend's agent working directories live.
 COPILOT_WORKSPACE_BASE="$COPILOT_WORKSPACE_BASE_RESOLVED"
 CLAUDE_WORKSPACE_BASE="$CLAUDE_WORKSPACE_BASE_RESOLVED"
 CODEX_WORKSPACE_BASE="$CODEX_WORKSPACE_BASE_RESOLVED"
+GROK_WORKSPACE_BASE="$GROK_WORKSPACE_BASE_RESOLVED"
 
 # Backend CLI binaries (must be in PATH). Uncomment to override.
 # COPILOT_BIN="copilot"
 # CLAUDE_BIN="claude"
 # CODEX_BIN="codex"
+# GROK_BIN="grok"
 
 # AGENT_DIR_PREFIX: prefix for per-agent working directories under each
 # backend's workspace root. Uncomment to override.
@@ -1107,7 +1133,8 @@ MAILBOX_INTEGRATION="$MAILBOX_INTEGRATION_RESOLVED"
 # ALLOW_ALL: when "true", the wrapper skips permission prompts on
 # new-session launch (copilot: --allow-all; claude:
 # --dangerously-skip-permissions; codex:
-# --dangerously-bypass-approvals-and-sandbox).
+# --dangerously-bypass-approvals-and-sandbox; grok:
+# --permission-mode bypassPermissions).
 # Personal-machine convenience; do NOT enable in shared environments.
 ALLOW_ALL="$ALLOW_ALL_RESOLVED"
 
@@ -1371,6 +1398,12 @@ else
   warn "codex CLI not found in PATH — 'agent-stack codex' / 'codex-agent' will error until installed."
 fi
 
+if have grok; then
+  ok "grok CLI found ($(grok --version 2>&1 | head -1))"
+else
+  warn "grok CLI not found in PATH — 'agent-stack grok' / 'grok-agent' will error until installed."
+fi
+
 # ---- shared skills plugin --------------------------------------------------
 
 bold "dfrysinger skills plugin"
@@ -1461,6 +1494,7 @@ cat <<MANUAL
        agent-stack copilot alpha
        agent-stack claude alpha
        agent-stack codex alpha
+       agent-stack grok alpha
        agent-screen on 1     # prints a clickable Screens URL; no password prompt
 
      Restart each CLI selected for agent help, then ask it to list MCP

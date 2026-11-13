@@ -3,15 +3,16 @@
 ## Objective
 
 Provide collision-resistant commands for launching named Copilot, Claude,
-and Codex sessions:
+Codex, and Grok sessions:
 
 ```text
 agent-stack copilot <name>
 agent-stack claude <name>
 agent-stack codex <name>
+agent-stack grok <name>
 ```
 
-Keep `copilot-agent`, `claude-agent`, and `codex-agent` as equivalent long
+Keep `copilot-agent`, `claude-agent`, `codex-agent`, and `grok-agent` as equivalent long
 aliases. Stop installing the short `ca`, `cc`, and `co` names because they
 collide with existing system and user commands. Expose bounded Screen Sharing
 as `agent-screen` instead of claiming the existing `ss` command.
@@ -27,7 +28,7 @@ aliases during upgrade and uninstall.
 ## Non-goals
 
 - Preserve `ca`, `cc`, `co`, or `ss` as supported compatibility commands.
-- Install Copilot, Claude, or Codex itself.
+- Install Copilot, Claude, Codex, or Grok itself.
 - Change existing workspace layouts, live tmux session names, session rotation,
   mailbox behavior, or permission defaults. New Copilot sessions retain the
   established unprefixed namespace; matching pre-release `copilot-<name>`
@@ -37,7 +38,7 @@ aliases during upgrade and uninstall.
 
 ## Reuse
 
-Keep one multi-call wrapper at `bin/agent`. The canonical command and all three
+Keep one multi-call wrapper at `bin/agent`. The canonical command and all four
 aliases point to that file.
 
 Port the Codex session discovery and `codex resume --last` behavior from the
@@ -51,7 +52,7 @@ Copilot rotation, and session-reattachment behavior.
 `agent-stack` requires a backend and session name:
 
 ```text
-agent-stack <copilot|claude|codex> <name>
+agent-stack <copilot|claude|codex|grok> <name>
 ```
 
 The long aliases select their backend from the invoked filename:
@@ -60,6 +61,7 @@ The long aliases select their backend from the invoked filename:
 copilot-agent <name>
 claude-agent <name>
 codex-agent <name>
+grok-agent <name>
 ```
 
 Unknown backends, unknown invocation names, missing names, extra arguments, and
@@ -76,8 +78,9 @@ Each backend retains a separate workspace and tmux namespace:
 | Copilot | `$COPILOT_WORKSPACE_BASE/agent-<name>` | `<name>` |
 | Claude | `$CLAUDE_WORKSPACE_BASE/agent-<name>` | `claude-<name>` |
 | Codex | `$CODEX_WORKSPACE_BASE/agent-<name>` | `codex-<name>` |
+| Grok | `$GROK_WORKSPACE_BASE/agent-<name>` | `grok-<name>` |
 
-Claude and Codex use explicit backend prefixes. Copilot retains its established
+Claude, Codex, and Grok use explicit backend prefixes. Copilot retains its established
 unprefixed `<name>` namespace so mailbox identity and existing snippets remain
 stable. A short-lived pre-release created `copilot-<name>` sessions; the wrapper
 may reattach to one only when no unprefixed session exists and its physical
@@ -102,6 +105,7 @@ The installer manages these links:
 /usr/local/bin/copilot-agent
 /usr/local/bin/claude-agent
 /usr/local/bin/codex-agent
+/usr/local/bin/grok-agent
 /usr/local/bin/agent-screen
 ```
 
@@ -115,8 +119,9 @@ to this checkout's former `bin/ss` path. Foreign paths remain untouched. The
 uninstaller applies the same exact-target ownership check to every canonical,
 alias, and retired name.
 
-The configuration adds `CODEX_WORKSPACE_BASE` and optional `CODEX_BIN`.
-Existing Copilot and Claude workspace settings remain unchanged.
+The configuration adds `CODEX_WORKSPACE_BASE`, `GROK_WORKSPACE_BASE`, and the
+optional `CODEX_BIN` and `GROK_BIN` overrides. Existing Copilot and Claude
+workspace settings remain unchanged.
 
 ## Invariants and acceptance criteria
 
@@ -131,6 +136,9 @@ Existing Copilot and Claude workspace settings remain unchanged.
   created or overwritten.
 - Codex starts fresh when no matching workspace session exists and resumes only
   when matching history exists.
+- Grok starts fresh when no session directory for that workspace contains
+  `summary.json`, and passes `--continue` when one does. `ALLOW_ALL=true` adds
+  `--permission-mode bypassPermissions`.
 - Existing Copilot and Claude named sessions resume exactly as before.
 - Missing backend binaries fail at that backend's launch, not during
   installation of another backend.
@@ -162,7 +170,7 @@ ownership logic is still available, then reinstalling the previous wrapper
 links:
 
 1. record the current `CODEX_WORKSPACE_BASE` value outside the generated config;
-2. inspect `agent-stack`, `copilot-agent`, `claude-agent`, `codex-agent`,
+2. inspect `agent-stack`, `copilot-agent`, `claude-agent`, `codex-agent`, `grok-agent`,
    `agent-screen`, `ca`, `cc`, `co`, `ss`, `remote-agent`, and `remote-screen`,
    and abort before mutation only
    when a foreign
@@ -191,6 +199,16 @@ the named workspace as its working directory. When one exists, it launches
 `ALLOW_ALL=true` adds
 `--dangerously-bypass-approvals-and-sandbox` only to Codex launches.
 
+## Grok behavior
+
+Grok sessions live under `$GROK_HOME/sessions` (`~/.grok/sessions` by default).
+The adapter resumes with `grok --continue` when the encoded workspace directory,
+or a slug directory whose `.cwd` file matches the workspace, contains a
+`summary.json`. Otherwise it launches `grok`.
+
+`ALLOW_ALL=true` adds `--permission-mode bypassPermissions` only to Grok
+launches. The tmux session name is `grok-<name>`.
+
 ## Check contract
 
 A wrapper test uses isolated homes, workspaces, fake CLIs, and fake tmux.
@@ -198,14 +216,16 @@ Failure is any nonzero expected-success invocation, any zero expected-failure
 invocation, or a logged workspace, session, or backend command that differs
 from the expected value. It proves:
 
-- canonical subcommands dispatch to all three backends;
+- canonical subcommands dispatch to all four backends;
 - every long alias produces the same backend command as its canonical form;
 - session names and workspace paths remain backend-specific;
 - new sessions use the established unprefixed Copilot namespace and the
-  `claude-` or `codex-` namespaces;
+  `claude-`, `codex-`, or `grok-` namespaces;
 - matching pre-release `copilot-<name>` sessions remain attachable but are
   never newly created;
 - Codex starts fresh without history and resumes with matching history;
+- Grok starts fresh without a session summary and passes `--continue` when one
+  matches the workspace;
 - an existing tmux name with another backend's workspace is rejected;
 - equivalent physical workspace spellings reattach successfully;
 - `ALLOW_ALL` adds only the backend's documented permission flag;
@@ -223,7 +243,7 @@ Installer checks run against temporary path inventories. Failure is an
 unexpected planned mutation or failure to report a required mutation. They
 prove:
 
-- all five managed links are planned and installed;
+- all six managed links are planned and installed;
 - foreign paths are never overwritten;
 - owned retired aliases are removed;
 - foreign retired aliases are preserved;
@@ -232,8 +252,8 @@ prove:
 Uninstall checks use owned and foreign temporary links. Failure is removal of a
 foreign path or preservation of an owned path. They prove that only exact links
 to this checkout among `agent-stack`, `copilot-agent`, `claude-agent`,
-`codex-agent`, `agent-screen`, `ca`, `cc`, `co`, `ss`, `remote-agent`, and
-`remote-screen` are removed and that
+`codex-agent`, `grok-agent`, `agent-screen`, `ca`, `cc`, `co`, `ss`,
+`remote-agent`, and `remote-screen` are removed and that
 `--commands-only` leaves every non-command artifact untouched.
 
 The live acceptance flow invokes each canonical command and matching alias
@@ -244,8 +264,9 @@ values is not acceptance evidence.
 
 ## Definition of Done
 
-- `agent-stack copilot <name>`, `agent-stack claude <name>`, and
-  `agent-stack codex <name>` launch or reattach to the correct named session.
+- `agent-stack copilot <name>`, `agent-stack claude <name>`,
+  `agent-stack codex <name>`, and `agent-stack grok <name>` launch or reattach
+  to the correct named session.
 - Omitting `<name>` prints usage and exits 2.
 - The three long aliases behave identically.
 - The installer no longer installs `ca`, `cc`, `co`, or `ss` and safely removes

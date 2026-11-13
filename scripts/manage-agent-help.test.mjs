@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -18,6 +18,7 @@ test("parses and deduplicates supported CLI lists", () => {
     "codex",
   ]);
   assert.deepEqual(parseCliList("none"), []);
+  assert.deepEqual(parseCliList("grok,grok"), ["grok"]);
   assert.throws(() => parseCliList("copilot,other"));
 });
 
@@ -52,6 +53,7 @@ test("removes owned entries directly when a previously selected CLI is unavailab
   mkdirSync(join(home, ".copilot"), { recursive: true });
   mkdirSync(join(home, ".claude"), { recursive: true });
   mkdirSync(join(home, ".codex"), { recursive: true });
+  mkdirSync(join(home, ".grok", "rules"), { recursive: true });
   writeFileSync(
     join(home, ".copilot", "mcp-config.json"),
     JSON.stringify({
@@ -74,10 +76,15 @@ test("removes owned entries directly when a previously selected CLI is unavailab
     join(home, ".codex", "config.toml"),
     `model = "test"\n\n[mcp_servers.agent-help]\n    command = "${installedNodePath}"\nargs = ["${serverPath}"]\n\n[mcp_servers.keep]\ncommand = "keep"\nargs = []\n`,
   );
+  writeFileSync(
+    join(home, ".grok", "config.toml"),
+    `model = "test"\n\n[mcp_servers.agent-help]\ncommand = "${installedNodePath}"\nargs = ["${serverPath}"]\n\n[mcp_servers.keep]\ncommand = "keep"\nargs = []\n`,
+  );
   for (const path of [
     join(home, ".copilot", "copilot-instructions.md"),
     join(home, ".claude", "CLAUDE.md"),
     join(home, ".codex", "AGENTS.md"),
+    join(home, ".grok", "rules", "agent-help.md"),
   ]) {
     writeFileSync(path, replaceManagedBlock("# Keep\n", true));
   }
@@ -108,6 +115,20 @@ test("removes owned entries directly when a previously selected CLI is unavailab
     readFileSync(join(home, ".codex", "config.toml"), "utf8"),
     /mcp_servers\.keep/,
   );
+  assert.doesNotMatch(
+    readFileSync(join(home, ".grok", "config.toml"), "utf8"),
+    /mcp_servers\.agent-help/,
+  );
+  assert.match(
+    readFileSync(join(home, ".grok", "config.toml"), "utf8"),
+    /mcp_servers\.keep/,
+  );
+  assert.equal(
+    readFileSync(join(home, ".grok", "rules", "agent-help.md"), "utf8").includes(
+      BLOCK_BEGIN,
+    ),
+    false,
+  );
 });
 
 test("keeps instruction files free of the managed block while registering the tool", () => {
@@ -136,4 +157,91 @@ test("keeps instruction files free of the managed block while registering the to
   assert.equal(after.includes(BLOCK_BEGIN), false, "managed block must be stripped");
   assert.equal(after.includes(BLOCK_END), false);
   assert.match(after, /# Keep/, "unmanaged content must survive");
+});
+
+test("registers and removes Grok agent-help through the CLI", () => {
+  const home = mkdtempSync(join(tmpdir(), "agent-help-grok-"));
+  const bin = join(home, "bin");
+  const serverPath = join(home, "server.mjs");
+  const nodePath = "/opt/homebrew/bin/node";
+  const statePath = join(home, "mcp.json");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "grok"),
+    `#!/bin/sh
+state=${JSON.stringify(statePath)}
+if [ "$1" = "--version" ]; then exit 0; fi
+if [ "$1" = "mcp" ] && [ "$2" = "list" ]; then
+  if [ -f "$state" ]; then cat "$state"; else printf '[]\\n'; fi
+  exit 0
+fi
+if [ "$1" = "mcp" ] && [ "$2" = "add" ]; then
+  node -e 'const fs=require("fs"); const [state,name,command,server]=process.argv.slice(1); fs.writeFileSync(state, JSON.stringify([{name,command,args:[server],enabled:true,scope:"user"}])+"\\n");' "$state" "$3" "$5" "$6"
+  exit 0
+fi
+if [ "$1" = "mcp" ] && [ "$2" = "remove" ]; then
+  rm -f "$state"
+  exit 0
+fi
+echo "unexpected $*" >&2
+exit 1
+`,
+    { mode: 0o755 },
+  );
+  chmodSync(join(bin, "grok"), 0o755);
+
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${bin}:${originalPath}`;
+  try {
+    reconcile({ selected: ["grok"], nodePath, serverPath, home });
+    const listed = JSON.parse(readFileSync(statePath, "utf8"));
+    assert.equal(listed[0].command, nodePath);
+    assert.deepEqual(listed[0].args, [serverPath]);
+    reconcile({ selected: [], nodePath, serverPath, home });
+    assert.equal(existsSync(statePath), false);
+  } finally {
+    process.env.PATH = originalPath;
+  }
+});
+
+test("refuses a foreign Grok agent-help entry", () => {
+  const home = mkdtempSync(join(tmpdir(), "agent-help-grok-foreign-"));
+  const bin = join(home, "bin");
+  const serverPath = join(home, "server.mjs");
+  const statePath = join(home, "mcp.json");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    statePath,
+    `${JSON.stringify([{ name: "agent-help", command: "node", args: ["/other/server.mjs"] }])}\n`,
+  );
+  writeFileSync(
+    join(bin, "grok"),
+    `#!/bin/sh
+if [ "$1" = "--version" ]; then exit 0; fi
+if [ "$1" = "mcp" ] && [ "$2" = "list" ]; then
+  cat ${JSON.stringify(statePath)}
+  exit 0
+fi
+echo "unexpected $*" >&2
+exit 1
+`,
+    { mode: 0o755 },
+  );
+  chmodSync(join(bin, "grok"), 0o755);
+
+  const originalPath = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    assert.throws(() =>
+      reconcile({
+        selected: ["grok"],
+        nodePath: process.execPath,
+        serverPath,
+        home,
+      }),
+    );
+    assert.match(readFileSync(statePath, "utf8"), /\/other\/server\.mjs/);
+  } finally {
+    process.env.PATH = originalPath;
+  }
 });

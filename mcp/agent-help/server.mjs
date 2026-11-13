@@ -67,7 +67,7 @@ function currentAgentName() {
   }
   try {
     const sessionName = normalizeAgentName(result.stdout.trim()).toLowerCase();
-    const name = sessionName.replace(/^(?:copilot|claude|codex)-/, "");
+    const name = sessionName.replace(/^(?:copilot|claude|codex|grok)-/, "");
     if (NATO_AGENT_NAMES.has(name)) return name;
   } catch {
     // Normalize all invalid session-name failures below.
