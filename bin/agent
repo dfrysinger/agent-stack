@@ -3,7 +3,7 @@
 #
 # The canonical command selects a backend explicitly. The long aliases
 # select it from their invocation name:
-#   agent-stack <copilot|claude|codex|grok> <name>
+#   agent-stack <copilot|claude|codex|grok|opencode> <name>
 #   copilot-agent <name>
 #   claude-agent <name>
 #   codex-agent <name>
@@ -322,7 +322,7 @@ INVOCATION="$(basename "$0")"
 
 usage_global() {
   cat <<USAGE
-Usage: $INVOCATION <copilot|claude|codex|grok> <Name>
+Usage: $INVOCATION <copilot|claude|codex|grok|opencode> <Name>
   Launch or reattach to a named agent session.
 
 Examples:
@@ -330,6 +330,7 @@ Examples:
   $INVOCATION claude alpha
   $INVOCATION codex alpha
   $INVOCATION grok alpha
+  $INVOCATION opencode alpha
 
 Options:
   -h, --help   Show this help and exit.
@@ -355,7 +356,8 @@ Options:
 Config:
   ~/.config/remote-agent-stack/config
   Env: COPILOT_WORKSPACE_BASE, CLAUDE_WORKSPACE_BASE, CODEX_WORKSPACE_BASE,
-       GROK_WORKSPACE_BASE, COPILOT_BIN, CLAUDE_BIN, CODEX_BIN, GROK_BIN,
+       GROK_WORKSPACE_BASE, OPENCODE_WORKSPACE_BASE,
+       COPILOT_BIN, CLAUDE_BIN, CODEX_BIN, GROK_BIN, OPENCODE_BIN,
        AGENT_DIR_PREFIX, ALLOW_ALL,
        MAILBOX_INTEGRATION, MAILBOX_SCRIPTS_DIR,
        COPILOT_TASK_WAIT_TIMEOUT_SECONDS
@@ -370,7 +372,7 @@ case "$INVOCATION" in
         usage_global
         exit 0
         ;;
-      copilot|claude|codex|grok)
+      copilot|claude|codex|grok|opencode)
         BACKEND="$1"
         shift
         ;;
@@ -390,6 +392,7 @@ case "$INVOCATION" in
     echo "  agent-stack claude <Name>   or  claude-agent <Name>" >&2
     echo "  agent-stack codex <Name>    or  codex-agent <Name>" >&2
     echo "  agent-stack grok <Name>     or  grok-agent <Name>" >&2
+    echo "  agent-stack opencode <Name>" >&2
     exit 2
     ;;
   *)
@@ -450,6 +453,8 @@ fi
 : "${CLAUDE_BIN:=claude}"
 : "${CODEX_BIN:=codex}"
 : "${GROK_BIN:=grok}"
+: "${OPENCODE_WORKSPACE_BASE:=$HOME/opencode-workspace}"
+: "${OPENCODE_BIN:=opencode}"
 : "${AGENT_DIR_PREFIX:=agent-}"
 : "${SESSION_WARN_MB:=300}"
 : "${COPILOT_TASK_WAIT_TIMEOUT_SECONDS=3600}"
@@ -475,6 +480,11 @@ case "$BACKEND" in
     WORKSPACE_BASE="$GROK_WORKSPACE_BASE"
     SESSION_PREFIX="grok-"
     ;;
+  opencode)
+    AGENT_BIN="$OPENCODE_BIN"
+    WORKSPACE_BASE="$OPENCODE_WORKSPACE_BASE"
+    SESSION_PREFIX="opencode-"
+    ;;
 esac
 
 DIR="$WORKSPACE_BASE/${AGENT_DIR_PREFIX}${NAME}"
@@ -484,6 +494,9 @@ printf -v MAILBOX_SELF_ADDRESS_Q '%q' "$MAILBOX_SELF_ADDRESS"
 
 # ---- preflight -------------------------------------------------------------
 
+if [ "$BACKEND" = opencode ] && [ "$WORKSPACE_BASE" = "$HOME/opencode-workspace" ]; then
+  mkdir -p "$WORKSPACE_BASE" || exit 1
+fi
 if [ ! -d "$WORKSPACE_BASE" ]; then
   BACKEND_UPPER="$(printf '%s' "$BACKEND" | tr a-z A-Z)"
   echo "$BACKEND workspace base not available: $WORKSPACE_BASE" >&2
@@ -513,7 +526,7 @@ MAILBOX_POKE_PROVIDER_AWARE=false
 CLAUDE_MAILBOX_SETTINGS_ARG=""
 CODEX_NATIVE_MAILBOX=false
 CODEX_MAILBOX_WATCHER=""
-if [ "${MAILBOX_INTEGRATION:-false}" = "true" ]; then
+if [ "$BACKEND" != opencode ] && [ "${MAILBOX_INTEGRATION:-false}" = "true" ]; then
   if [ -n "${MAILBOX_SCRIPTS_DIR:-}" ]; then
     [ -x "$MAILBOX_SCRIPTS_DIR/mailbox-poke.sh" ] &&
       MAILBOX_POKE="$MAILBOX_SCRIPTS_DIR/mailbox-poke.sh"
@@ -1198,6 +1211,35 @@ PY
     fi
     if [ "${ALLOW_ALL:-false}" = "true" ]; then
       CMD="$CMD --permission-mode bypassPermissions"
+    fi
+    ;;
+  opencode)
+    OPENCODE_MAILBOX_CORE=""
+    OPENCODE_HELP_SERVER=""
+    if [ "${MAILBOX_INTEGRATION:-false}" = "true" ]; then
+      _core="${MAILBOX_SCRIPTS_DIR:-$HOME/code/skills/skills/mailbox/scripts}/mailbox-core.mjs"
+      if [ -f "$_core" ]; then
+        OPENCODE_MAILBOX_CORE="$_core"
+      else
+        echo "OpenCode mailbox needs the updated skills checkout or MAILBOX_SCRIPTS_DIR." >&2
+      fi
+    fi
+    if [ "${OPENCODE_AGENT_HELP:-false}" = "true" ]; then
+      OPENCODE_HELP_SERVER="$CONFIG_DIR/agent-help/server/server.mjs"
+      if [ ! -f "$OPENCODE_HELP_SERVER" ]; then
+        echo "OpenCode Agent Help needs the installed Agent Help MCP server." >&2
+        OPENCODE_HELP_SERVER=""
+      fi
+    fi
+    if [ -n "$OPENCODE_MAILBOX_CORE$OPENCODE_HELP_SERVER" ]; then
+      OPENCODE_HELPER="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().parents[1] / "libexec" / "opencode-session.mjs")' "$0")" || exit 1
+      printf -v CMD 'env -u COPILOT_TASK_WAIT_TIMEOUT_SECONDS node %q %q %q %q %q %q' \
+        "$OPENCODE_HELPER" "$AGENT_BIN" "$DIR" "$NAME" "$OPENCODE_MAILBOX_CORE" "$OPENCODE_HELP_SERVER"
+    else
+      printf -v CMD 'env -u COPILOT_TASK_WAIT_TIMEOUT_SECONDS %q --continue %q' "$AGENT_BIN" "$DIR"
+    fi
+    if [ "${ALLOW_ALL:-false}" = "true" ]; then
+      CMD="$CMD --auto"
     fi
     ;;
 esac

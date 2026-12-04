@@ -132,7 +132,7 @@ if grep -Fq 'copilot|' "$LOG"; then
 fi
 echo "PTY PASS: matching legacy Copilot session reattached"
 
-run_candidate "$BIN_DIR/agent-stack" --help | grep -q 'agent-stack <copilot|claude|codex|grok> <Name>'
+run_candidate "$BIN_DIR/agent-stack" --help | grep -q 'agent-stack <copilot|claude|codex|grok|opencode> <Name>'
 for backend in copilot claude codex grok; do
   run_candidate "$BIN_DIR/agent-stack" "$backend" --help |
     grep -q "agent-stack $backend <Name>"

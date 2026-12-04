@@ -77,9 +77,37 @@ section you need from the table of contents.
 | Launch or reattach Claude | `agent-stack claude <name>` or `claude-agent <name>` |
 | Launch or reattach Codex | `agent-stack codex <name>` or `codex-agent <name>` |
 | Launch or reattach Grok | `agent-stack grok <name>` or `grok-agent <name>` |
+| Launch or reattach OpenCode (macOS) | `agent-stack opencode <name>` |
 | Enable bounded Screen Sharing | `agent-screen on [1-8]` |
 | Disable Screen Sharing | `agent-screen off` |
 | Inspect Screen Sharing | `agent-screen status` |
+
+### OpenCode on macOS
+
+Install OpenCode V2 separately, then run `agent-stack opencode alpha`.
+The launcher creates `~/opencode-workspace/agent-alpha`, opens OpenCode
+there, and reattaches to `opencode-alpha` in tmux on subsequent calls.
+After the tmux session exits, OpenCode's `--continue` resumes the last
+conversation for that workspace if there is one.
+
+Set `OPENCODE_WORKSPACE_BASE` (an existing directory) or `OPENCODE_BIN`
+in the Agent Stack config to override the defaults. An existing
+`ALLOW_ALL=true` setting passes OpenCode's `--auto` flag.
+
+Add the [skills checkout](https://github.com/dfrysinger/skills#opencode-v2)
+to OpenCode's global config to use it across named workspaces.
+`MAILBOX_INTEGRATION=true` enables native queued mailbox wakeups for
+`opencode:<name>` through that checkout (or `MAILBOX_SCRIPTS_DIR`).
+The launcher binds delivery to the conversation it opens; relaunch after
+switching to a different conversation.
+
+If Agent Help is already installed, set `OPENCODE_AGENT_HELP=true` in
+`~/.config/remote-agent-stack/config` to expose `agent_help_request_help`
+in named workspaces. Registration uses a managed `.opencode/opencode.jsonc`
+and preserves a pre-existing user-managed file at that path. To disable
+it, unset the setting and remove only the Agent Stack-managed file. The
+same NATO-name restriction, rate limits, and bounded Screen Sharing lease
+apply. Windows launcher support is separate.
 
 ## How many agents?
 

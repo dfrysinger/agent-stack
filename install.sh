@@ -267,6 +267,10 @@ for cli in copilot claude codex grok; do
   fi
 done
 EXISTING_AGENT_HELP_CLIS="$(read_config_var AGENT_HELP_CLIS)"
+OPENCODE_AGENT_HELP_RESOLVED=false
+if [ "$(read_config_var OPENCODE_AGENT_HELP)" = "true" ]; then
+  OPENCODE_AGENT_HELP_RESOLVED=true
+fi
 
 if [ -n "$AGENT_HELP_CLIS_ARG" ]; then
   AGENT_HELP_CLIS_RESOLVED="$AGENT_HELP_CLIS_ARG"
@@ -1141,6 +1145,7 @@ ALLOW_ALL="$ALLOW_ALL_RESOLVED"
 # Agent-to-owner help MCP. The recipient itself is stored separately in
 # agent-help/config.json (mode 0600), never in this regenerated wrapper file.
 AGENT_HELP_CLIS="${AGENT_HELP_CLIS_RESOLVED:-none}"
+OPENCODE_AGENT_HELP="$OPENCODE_AGENT_HELP_RESOLVED"
 SKILLS_CLIS="${SKILLS_CLIS_RESOLVED:-none}"
 DREAMING_ENABLED="$DREAMING_ENABLED_RESOLVED"
 DREAMING_REPO_ROOT="$DREAMING_REPO_ROOT_RESOLVED"
