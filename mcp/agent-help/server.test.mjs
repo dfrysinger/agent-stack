@@ -28,6 +28,7 @@ async function withServer(
     screenSharingFails = false,
     sendFails = false,
     tmuxName = "hotel",
+    expectedSession = "",
   },
   callback,
 ) {
@@ -84,6 +85,7 @@ printf '%s\\n' ${JSON.stringify(tmuxName)}`,
       REMOTE_AGENT_STACK_CONFIG_DIR: configRoot,
       AGENT_HELP_SCREEN_SHARING_COMMAND: screenSharing,
       AGENT_HELP_OSASCRIPT_COMMAND: osascript,
+      AGENT_HELP_EXPECTED_SESSION: expectedSession,
       ...(tmuxName === null
         ? {}
         : { TMUX: "test", TMUX_PANE: "%42", AGENT_HELP_TMUX_COMMAND: tmux }),
@@ -123,6 +125,23 @@ test("lists request_help and advertises remote access after successful enablemen
       1,
     );
   });
+});
+
+test("OpenCode help uses the bound tmux name and rejects a mismatched pane", async () => {
+  const request = {
+    name: "request_help",
+    arguments: { reason: "login_required", context: "Test workspace" },
+  };
+  await withServer({ tmuxName: "opencode-foxtrot", expectedSession: "opencode-foxtrot" },
+    async ({ client, body }) => {
+      await client.callTool(request);
+      assert.match(readFileSync(body, "utf8"), /^Agent foxtrot:/);
+    });
+  await withServer({ tmuxName: "opencode-alpha", expectedSession: "opencode-foxtrot" },
+    async ({ client, log }) => {
+      await assert.rejects(() => client.callTool(request));
+      assert.equal(existsSync(log), false);
+    });
 });
 
 test("failed send creates no ledger entry and tears down only a new lease", async () => {

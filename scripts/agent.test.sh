@@ -33,7 +33,7 @@ for name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent 
   ln -s "$WRAPPER" "$BIN_DIR/$name"
 done
 
-for name in copilot claude grok; do
+for name in copilot claude grok opencode; do
   printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN_DIR/$name"
   chmod +x "$BIN_DIR/$name"
 done
@@ -230,6 +230,16 @@ assert_fails_with() {
     exit 1
   }
 }
+
+reset_tmux
+run_agent MAILBOX_INTEGRATION=true "$BIN_DIR/agent-stack" opencode alpha
+assert_contains "$LOG" "new-session|opencode-alpha|$HOME_DIR/opencode-workspace/agent-alpha|"
+assert_contains "$LOG" "opencode --continue $HOME_DIR/opencode-workspace/agent-alpha"
+assert_not_contains "$LOG" "MAILBOX_SELF_ADDRESS="
+run_agent "$BIN_DIR/agent-stack" opencode alpha
+assert_contains "$LOG" 'switch-client|-t =opencode-alpha'
+test "$(grep -c '^new-session|' "$LOG")" -eq 1
+reset_tmux
 
 run_agent "$BIN_DIR/agent-stack" --help >/dev/null
 for backend in copilot claude codex grok; do
