@@ -8,6 +8,7 @@
 #   claude-agent <name>
 #   codex-agent <name>
 #   grok-agent <name>
+#   opencode-agent <name>
 #
 # Each backend has a separate workspace root and tmux namespace.
 #
@@ -386,13 +387,14 @@ case "$INVOCATION" in
   claude-agent)  BACKEND="claude" ;;
   codex-agent)   BACKEND="codex" ;;
   grok-agent)    BACKEND="grok" ;;
+  opencode-agent) BACKEND="opencode" ;;
   ca|cc|co)
     echo "'$INVOCATION' is retired; use agent-stack or a descriptive backend alias." >&2
     echo "  agent-stack copilot <Name>  or  copilot-agent <Name>" >&2
     echo "  agent-stack claude <Name>   or  claude-agent <Name>" >&2
     echo "  agent-stack codex <Name>    or  codex-agent <Name>" >&2
     echo "  agent-stack grok <Name>     or  grok-agent <Name>" >&2
-    echo "  agent-stack opencode <Name>" >&2
+    echo "  agent-stack opencode <Name> or  opencode-agent <Name>" >&2
     exit 2
     ;;
   *)

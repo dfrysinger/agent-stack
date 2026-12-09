@@ -29,7 +29,7 @@ if os.WIFSIGNALED(status):
 raise SystemExit(1)
 PYTHON
 
-for name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent ca cc co remote-agent mystery-agent; do
+for name in agent-stack copilot-agent claude-agent codex-agent grok-agent opencode-agent agent ca cc co remote-agent mystery-agent; do
   ln -s "$WRAPPER" "$BIN_DIR/$name"
 done
 
@@ -236,7 +236,7 @@ run_agent MAILBOX_INTEGRATION=true "$BIN_DIR/agent-stack" opencode alpha
 assert_contains "$LOG" "new-session|opencode-alpha|$HOME_DIR/opencode-workspace/agent-alpha|"
 assert_contains "$LOG" "opencode --continue $HOME_DIR/opencode-workspace/agent-alpha"
 assert_not_contains "$LOG" "MAILBOX_SELF_ADDRESS="
-run_agent "$BIN_DIR/agent-stack" opencode alpha
+run_agent "$BIN_DIR/opencode-agent" alpha
 assert_contains "$LOG" 'switch-client|-t =opencode-alpha'
 test "$(grep -c '^new-session|' "$LOG")" -eq 1
 reset_tmux

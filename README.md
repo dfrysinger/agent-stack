@@ -77,14 +77,14 @@ section you need from the table of contents.
 | Launch or reattach Claude | `agent-stack claude <name>` or `claude-agent <name>` |
 | Launch or reattach Codex | `agent-stack codex <name>` or `codex-agent <name>` |
 | Launch or reattach Grok | `agent-stack grok <name>` or `grok-agent <name>` |
-| Launch or reattach OpenCode (macOS) | `agent-stack opencode <name>` |
+| Launch or reattach OpenCode (macOS) | `agent-stack opencode <name>` or `opencode-agent <name>` |
 | Enable bounded Screen Sharing | `agent-screen on [1-8]` |
 | Disable Screen Sharing | `agent-screen off` |
 | Inspect Screen Sharing | `agent-screen status` |
 
 ### OpenCode on macOS
 
-Install OpenCode V2 separately, then run `agent-stack opencode alpha`.
+Install OpenCode V2 separately, then run `opencode-agent alpha`.
 The launcher creates `~/opencode-workspace/agent-alpha`, opens OpenCode
 there, and reattaches to `opencode-alpha` in tmux on subsequent calls.
 After the tmux session exits, OpenCode's `--continue` resumes the last
