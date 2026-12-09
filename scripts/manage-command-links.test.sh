@@ -19,7 +19,7 @@ run_manager() {
 }
 
 run_manager install >/dev/null
-for name in agent-stack copilot-agent claude-agent codex-agent grok-agent; do
+for name in agent-stack copilot-agent claude-agent codex-agent grok-agent opencode-agent; do
   [ -L "$BIN_DIR/$name" ]
   [ "$(readlink "$BIN_DIR/$name")" = "$WRAPPER" ]
 done
@@ -38,7 +38,7 @@ run_manager install >/dev/null
 
 run_manager install >/dev/null
 run_manager uninstall >/dev/null
-for name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent-screen ca co ss remote-agent remote-screen; do
+for name in agent-stack copilot-agent claude-agent codex-agent grok-agent opencode-agent agent-screen ca co ss remote-agent remote-screen; do
   [ ! -e "$BIN_DIR/$name" ]
 done
 [ "$(readlink "$BIN_DIR/cc")" = "$TMP/foreign" ]

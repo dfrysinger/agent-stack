@@ -32,7 +32,7 @@ case "$MODE" in check|install|uninstall) ;; *) echo "invalid --mode" >&2; exit 2
 [ -n "$WRAPPER" ] || { echo "--wrapper is required" >&2; exit 2; }
 [ -n "$SCREEN_WRAPPER" ] || { echo "--screen-wrapper is required" >&2; exit 2; }
 
-managed_names="agent-stack copilot-agent claude-agent codex-agent grok-agent agent-screen"
+managed_names="agent-stack copilot-agent claude-agent codex-agent grok-agent opencode-agent agent-screen"
 retired_names="ca cc co ss remote-agent remote-screen"
 
 target_for() {

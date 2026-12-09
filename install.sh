@@ -559,7 +559,7 @@ if [ ! -d /usr/local/bin ]; then
   NEED_USRLOCALBIN_MKDIR=true
 fi
 
-for _name in agent-stack copilot-agent claude-agent codex-agent grok-agent agent-screen; do
+for _name in agent-stack copilot-agent claude-agent codex-agent grok-agent opencode-agent agent-screen; do
   _dst="/usr/local/bin/$_name"
   if [ "$_name" = "agent-screen" ]; then
     _expected="$SCREEN_SHARING_SRC"
@@ -1107,6 +1107,7 @@ cat > "$CONFIG_DIR/config" <<EOF
 #   agent-stack claude  <Name> or claude-agent <Name>
 #   agent-stack codex   <Name> or codex-agent <Name>
 #   agent-stack grok    <Name> or grok-agent <Name>
+#   agent-stack opencode <Name> or opencode-agent <Name>
 
 # Where each backend's agent working directories live.
 COPILOT_WORKSPACE_BASE="$COPILOT_WORKSPACE_BASE_RESOLVED"
