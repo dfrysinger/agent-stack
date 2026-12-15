@@ -151,6 +151,7 @@ MANAGE_DREAMING="$REPO_ROOT/scripts/manage-dreaming.mjs"
 SS_ROOT_SRC="$REPO_ROOT/libexec/ss-on-demand"
 SS_ROOT_DST="/usr/local/libexec/ss-on-demand"
 SS_ROOT_CONFIG="/usr/local/etc/remote-agent-stack/screen-sharing.conf"
+TAILSCALE_SOCKET="/var/run/tailscaled.socket"
 SS_EXPIRY_PLIST_SRC="$REPO_ROOT/etc/com.remote-agent-stack.screen-sharing-expiry.plist"
 SS_EXPIRY_PLIST_DST="/Library/LaunchDaemons/com.remote-agent-stack.screen-sharing-expiry.plist"
 SS_EXPIRY_LABEL="com.remote-agent-stack.screen-sharing-expiry"
@@ -593,6 +594,7 @@ if [ ! -f "$SS_ROOT_DST" ] || ! cmp -s "$SS_ROOT_SRC" "$SS_ROOT_DST" ||
    [ ! -f "$SS_SUDOERS_DST" ] ||
    [ ! -f "$SS_ROOT_CONFIG" ] ||
    ! grep -q "^INSTALL_USER='$USER'$" "$SS_ROOT_CONFIG" 2>/dev/null ||
+   ! grep -q "^TAILSCALE_SOCKET='$TAILSCALE_SOCKET'$" "$SS_ROOT_CONFIG" 2>/dev/null ||
    ! grep -q "^SCREEN_SHARING_PORT='$SCREEN_SHARING_PORT_RESOLVED'$" "$SS_ROOT_CONFIG" 2>/dev/null ||
    ! launchctl print "system/$SS_EXPIRY_LABEL" >/dev/null 2>&1; then
   NEED_SCREEN_SHARING_INSTALL=true
@@ -642,8 +644,9 @@ if $NEED_TAILSCALED_START || $NEED_RESOLVER_WRITE || $NEED_USRLOCALBIN_MKDIR ||
   INSTALL_USER="$USER" \
   SCREEN_SHARING_PORT="$SCREEN_SHARING_PORT_RESOLVED" \
   TAILSCALE_BIN="$(command -v tailscale)" \
+  TAILSCALE_SOCKET="$TAILSCALE_SOCKET" \
   BREW_BIN="$(command -v brew)" \
-  sudo --preserve-env=NEED_TAILSCALED_START,NEED_RESOLVER_WRITE,NEED_USRLOCALBIN_MKDIR,NEED_SYMLINK,NEED_SCREEN_SHARING_INSTALL,RESOLVER_SRC,RESOLVER_DST,WRAPPER_SRC,COMMAND_LINK_MANAGER,SCREEN_SHARING_SRC,VNCFIX_SRC,VNCFIX_DST,SS_ROOT_SRC,SS_ROOT_DST,SS_ROOT_CONFIG,SS_EXPIRY_PLIST_SRC,SS_EXPIRY_PLIST_DST,SS_EXPIRY_LABEL,SS_SUDOERS_DST,INSTALL_USER,SCREEN_SHARING_PORT,TAILSCALE_BIN,BREW_BIN \
+  sudo --preserve-env=NEED_TAILSCALED_START,NEED_RESOLVER_WRITE,NEED_USRLOCALBIN_MKDIR,NEED_SYMLINK,NEED_SCREEN_SHARING_INSTALL,RESOLVER_SRC,RESOLVER_DST,WRAPPER_SRC,COMMAND_LINK_MANAGER,SCREEN_SHARING_SRC,VNCFIX_SRC,VNCFIX_DST,SS_ROOT_SRC,SS_ROOT_DST,SS_ROOT_CONFIG,SS_EXPIRY_PLIST_SRC,SS_EXPIRY_PLIST_DST,SS_EXPIRY_LABEL,SS_SUDOERS_DST,INSTALL_USER,SCREEN_SHARING_PORT,TAILSCALE_BIN,TAILSCALE_SOCKET,BREW_BIN \
     bash -euo pipefail <<'PRIVILEGED_BLOCK'
     if [ "$NEED_TAILSCALED_START" = "true" ]; then
       echo "  → starting tailscaled"
@@ -665,6 +668,10 @@ if $NEED_TAILSCALED_START || $NEED_RESOLVER_WRITE || $NEED_USRLOCALBIN_MKDIR ||
       esac
       case "$SCREEN_SHARING_PORT" in
         ""|*[!0-9]*) echo "invalid Screen Sharing port" >&2; exit 1 ;;
+      esac
+      case "$TAILSCALE_SOCKET" in
+        /*) ;;
+        *) echo "invalid Tailscale socket" >&2; exit 1 ;;
       esac
       for managed_parent in /usr/local/libexec /usr/local/etc /var/db; do
         if [ -L "$managed_parent" ]; then
@@ -721,6 +728,7 @@ if $NEED_TAILSCALED_START || $NEED_RESOLVER_WRITE || $NEED_USRLOCALBIN_MKDIR ||
       fi
 
       old_port=15900
+      old_socket=
       if [ -f "$SS_ROOT_CONFIG" ]; then
         configured_old_port="$(awk -F= '$1=="SCREEN_SHARING_PORT" {
           gsub(/\047/, "", $2)
@@ -731,8 +739,16 @@ if $NEED_TAILSCALED_START || $NEED_RESOLVER_WRITE || $NEED_USRLOCALBIN_MKDIR ||
           *[!0-9]*|"") ;;
           *) old_port="$configured_old_port" ;;
         esac
+        old_socket="$(awk -F= '$1=="TAILSCALE_SOCKET" {
+          gsub(/\047/, "", $2)
+          print $2
+          exit
+        }' "$SS_ROOT_CONFIG" 2>/dev/null || true)"
       fi
-      old_target="$(/usr/bin/sudo -n -u "$INSTALL_USER" -- "$TAILSCALE_BIN" serve status --json 2>/dev/null |
+      old_socket_arg=()
+      [ -z "$old_socket" ] || old_socket_arg=("--socket=$old_socket")
+      old_target="$(/usr/bin/sudo -n -u "$INSTALL_USER" -- "$TAILSCALE_BIN" \
+        "${old_socket_arg[@]}" serve status --json 2>/dev/null |
         /usr/bin/python3 -c '
 import json, sys
 port = sys.argv[1]
@@ -743,7 +759,7 @@ except Exception:
     pass
 ' "$old_port" || true)"
       if [ "$old_target" = "localhost:5900" ] || [ "$old_target" = "tcp://localhost:5900" ]; then
-        /usr/bin/sudo -n -u "$INSTALL_USER" -- "$TAILSCALE_BIN" \
+        /usr/bin/sudo -n -u "$INSTALL_USER" -- "$TAILSCALE_BIN" "${old_socket_arg[@]}" \
           serve --yes --tcp "$old_port" off >/dev/null 2>&1 || true
       fi
 
@@ -774,8 +790,9 @@ except Exception:
       install -o root -g wheel -m 0755 "$SS_ROOT_SRC" "$SS_ROOT_DST"
 
       root_config_tmp="$(mktemp)"
-      printf "INSTALL_USER='%s'\nTAILSCALE_BIN='%s'\nSCREEN_SHARING_PORT='%s'\n" \
-        "$INSTALL_USER" "$TAILSCALE_BIN" "$SCREEN_SHARING_PORT" > "$root_config_tmp"
+      printf "INSTALL_USER='%s'\nTAILSCALE_BIN='%s'\nTAILSCALE_SOCKET='%s'\nSCREEN_SHARING_PORT='%s'\n" \
+        "$INSTALL_USER" "$TAILSCALE_BIN" "$TAILSCALE_SOCKET" "$SCREEN_SHARING_PORT" \
+        > "$root_config_tmp"
       install -o root -g wheel -m 0644 "$root_config_tmp" "$SS_ROOT_CONFIG"
       rm -f "$root_config_tmp"
 
@@ -852,10 +869,54 @@ _read_config_var() {
   }' "$CONFIG_DIR/config" 2>/dev/null || true
 }
 
+_read_config_positive_integer() {
+  local var="$1"
+  [ -f "$CONFIG_DIR/config" ] || return 0
+  python3 - "$CONFIG_DIR/config" "$var" <<'PY'
+import re
+import shlex
+import sys
+
+path, name = sys.argv[1:]
+assignment = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}\s*=(.*)$")
+with open(path, encoding="utf-8", errors="replace") as stream:
+    for line in stream:
+        match = assignment.match(line)
+        if match is None:
+            continue
+        lexer = shlex.shlex(match.group(1), posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = "#"
+        try:
+            tokens = list(lexer)
+        except ValueError:
+            break
+        if len(tokens) == 1:
+            print(tokens[0])
+        break
+PY
+}
+
 EXISTING_COPILOT_WORKSPACE_BASE="$(_read_config_var COPILOT_WORKSPACE_BASE)"
 EXISTING_CLAUDE_WORKSPACE_BASE="$(_read_config_var CLAUDE_WORKSPACE_BASE)"
 EXISTING_CODEX_WORKSPACE_BASE="$(_read_config_var CODEX_WORKSPACE_BASE)"
 EXISTING_LEGACY_WORKSPACE_BASE="$(_read_config_var WORKSPACE_BASE)"
+EXISTING_COPILOT_TASK_WAIT_TIMEOUT_SECONDS="$(
+  _read_config_positive_integer COPILOT_TASK_WAIT_TIMEOUT_SECONDS
+)"
+
+COPILOT_TASK_WAIT_TIMEOUT_SECONDS_RESOLVED="${EXISTING_COPILOT_TASK_WAIT_TIMEOUT_SECONDS:-3600}"
+case "$COPILOT_TASK_WAIT_TIMEOUT_SECONDS_RESOLVED" in
+  *[!0-9]*|"")
+    warn "invalid COPILOT_TASK_WAIT_TIMEOUT_SECONDS; using 3600"
+    COPILOT_TASK_WAIT_TIMEOUT_SECONDS_RESOLVED=3600
+    ;;
+  *[1-9]*) ;;
+  *)
+    warn "invalid COPILOT_TASK_WAIT_TIMEOUT_SECONDS; using 3600"
+    COPILOT_TASK_WAIT_TIMEOUT_SECONDS_RESOLVED=3600
+    ;;
+esac
 
 if [ -z "$EXISTING_COPILOT_WORKSPACE_BASE" ] && [ -n "$EXISTING_LEGACY_WORKSPACE_BASE" ]; then
   EXISTING_COPILOT_WORKSPACE_BASE="$EXISTING_LEGACY_WORKSPACE_BASE"
@@ -1049,6 +1110,10 @@ CODEX_WORKSPACE_BASE="$CODEX_WORKSPACE_BASE_RESOLVED"
 # AGENT_DIR_PREFIX: prefix for per-agent working directories under each
 # backend's workspace root. Uncomment to override.
 # AGENT_DIR_PREFIX="agent-"
+
+# Maximum time Copilot waits for background shells and agents before ending an
+# autopilot turn. Agent Stack uses one hour for long-running sessions.
+COPILOT_TASK_WAIT_TIMEOUT_SECONDS="$COPILOT_TASK_WAIT_TIMEOUT_SECONDS_RESOLVED"
 
 # MAILBOX_INTEGRATION: enable cross-session message/file handoff via the
 # optional dfrysinger-skills \`mailbox\` skill. When "true", the wrapper

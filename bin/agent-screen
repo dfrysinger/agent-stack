@@ -29,6 +29,13 @@ SUDO_BIN="${SS_SUDO_BIN:-sudo}"
 ROOT_STATE=/var/db/remote-agent-stack/screen-sharing-lease
 SS_UNIT=system/com.apple.screensharing
 TAILSCALE_BIN="${TAILSCALE_BIN:-$(command -v tailscale 2>/dev/null || true)}"
+TAILSCALE_SOCKET="${TAILSCALE_SOCKET:-$(
+  awk -F= '$1=="TAILSCALE_SOCKET" {
+    gsub(/\047/, "", $2)
+    print $2
+    exit
+  }' "$ROOT_CONFIG_FILE" 2>/dev/null || true
+)}"
 
 read_config_var() {
   local name="$1"
@@ -71,6 +78,14 @@ run_timeout() {
   ' "$seconds" "$@"
 }
 
+run_tailscale() {
+  [ -n "$TAILSCALE_SOCKET" ] || {
+    echo "Tailscale socket is not configured" >&2
+    return 1
+  }
+  run_timeout 10 "$TAILSCALE_BIN" --socket="$TAILSCALE_SOCKET" "$@"
+}
+
 run_root_helper() {
   "$SUDO_BIN" -n "$ROOT_HELPER" "$@" 2> >(
     /usr/bin/awk '
@@ -82,7 +97,7 @@ run_root_helper() {
 
 tailscale_hostname() {
   [ -n "$TAILSCALE_BIN" ] || return 1
-  run_timeout 10 "$TAILSCALE_BIN" status --json 2>/dev/null |
+  run_tailscale status --json 2>/dev/null |
     /usr/bin/python3 -c '
 import json, re, sys
 value = ((json.load(sys.stdin).get("Self") or {}).get("DNSName") or "").rstrip(".")
@@ -94,7 +109,7 @@ print(value)
 
 tailscale_ipv6() {
   [ -n "$TAILSCALE_BIN" ] || return 1
-  run_timeout 10 "$TAILSCALE_BIN" ip -6 2>/dev/null |
+  run_tailscale ip -6 2>/dev/null |
     /usr/bin/python3 -c '
 import ipaddress, sys
 values = [line.strip() for line in sys.stdin if line.strip()]
@@ -223,7 +238,7 @@ case "$COMMAND" in
     fi
     echo "--- Tailscale mapping ---"
     if [ -n "$TAILSCALE_BIN" ]; then
-      run_timeout 10 "$TAILSCALE_BIN" serve status 2>&1 |
+      run_tailscale serve status 2>&1 |
         grep -E "$PORT|5900" || echo "(no managed mapping)"
     else
       echo "(tailscale not found)"
