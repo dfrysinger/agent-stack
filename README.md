@@ -786,7 +786,6 @@ CODEX_WORKSPACE_BASE="/Users/you/.../Dropbox/codex-workspace"      # set during 
 GROK_WORKSPACE_BASE="/Users/you/.../Dropbox/grok-workspace"        # set during install
 MAILBOX_INTEGRATION="false"                                        # off by default
 ALLOW_ALL="false"                                                  # off by default
-COPILOT_TASK_WAIT_TIMEOUT_SECONDS="3600"                           # one hour
 AGENT_HELP_CLIS="copilot,claude,codex,grok"                        # complete desired set
 SCREEN_SHARING_PORT="15900"                                        # Tailscale TCP forward
 DESK_DISPLAY_COUNT="3"                                             # legacy compatibility setting
@@ -849,12 +848,6 @@ native remote TUI path, so the mailbox watcher applies the equivalent policy
 to the exact thread before each queued mailbox turn. Interactive Codex turns
 before the first mailbox delivery retain the provider's default policy.
 Personal-machine convenience; do not enable in shared environments.
-
-`COPILOT_TASK_WAIT_TIMEOUT_SECONDS` controls how long Copilot waits for
-background shells and agents before it ends an autopilot turn. Agent Stack
-uses 3600 seconds because its named agents often run unattended work that
-outlasts Copilot's shorter default. Set another positive number to change the
-limit. The setting affects Copilot only.
 
 `SESSION_WARN_MB` (Copilot only) is the size at which the wrapper offers to
 retire an agent's session and start a fresh one. Copilot replays a

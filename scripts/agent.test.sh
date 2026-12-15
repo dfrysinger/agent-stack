@@ -268,10 +268,11 @@ for backend in copilot claude codex grok; do
   assert_contains "$LOG" "$backend"
   if [ "$backend" = "copilot" ]; then
     assert_not_contains "$LOG" "--remote"
-    assert_contains "$LOG" "env MAILBOX_SELF_ADDRESS=copilot:alpha COPILOT_TASK_WAIT_TIMEOUT_SECONDS='3600' copilot"
+    assert_contains "$LOG" "env MAILBOX_SELF_ADDRESS=copilot:alpha copilot"
   else
-    assert_contains "$LOG" "env -u COPILOT_TASK_WAIT_TIMEOUT_SECONDS MAILBOX_SELF_ADDRESS=$backend:alpha $backend"
+    assert_contains "$LOG" "env MAILBOX_SELF_ADDRESS=$backend:alpha $backend"
   fi
+  assert_not_contains "$LOG" "COPILOT_TASK_WAIT_TIMEOUT_SECONDS"
   if [ "$backend" = "claude" ]; then
     assert_not_contains "$LOG" "crossSessionInbound"
   fi
@@ -298,7 +299,7 @@ assert_contains "$LOG" "MAILBOX_SELF_ADDRESS=copilot:o\\'brien"
 reset_tmux
 mkdir -p "$COPILOT_BASE/agent-alpha"
 printf '%s\n' "$COPILOT_BASE/agent-alpha" > "$STATE_DIR/sessions/alpha"
-COPILOT_TASK_WAIT_TIMEOUT_SECONDS=invalid run_agent "$BIN_DIR/agent-stack" copilot alpha
+run_agent "$BIN_DIR/agent-stack" copilot alpha
 assert_contains "$LOG" "switch-client|-t =alpha"
 
 reset_tmux
@@ -811,31 +812,9 @@ mkdir -p "$TMP/config/remote-agent-stack"
 cat > "$TMP/config/remote-agent-stack/config" <<'EOF'
 COPILOT_TASK_WAIT_TIMEOUT_SECONDS="1200"
 EOF
-run_agent "$BIN_DIR/agent-stack" copilot timeout-config
-assert_contains "$LOG" "env MAILBOX_SELF_ADDRESS=copilot:timeout-config COPILOT_TASK_WAIT_TIMEOUT_SECONDS='1200' copilot"
-
-reset_tmux
-COPILOT_TASK_WAIT_TIMEOUT_SECONDS=1800 \
-  run_agent "$BIN_DIR/agent-stack" copilot timeout-override
-assert_contains "$LOG" "env MAILBOX_SELF_ADDRESS=copilot:timeout-override COPILOT_TASK_WAIT_TIMEOUT_SECONDS='1800' copilot"
-
-reset_tmux
-COPILOT_TASK_WAIT_TIMEOUT_SECONDS= \
-  assert_fails_with 2 "$BIN_DIR/agent-stack" copilot timeout-empty
-assert_contains "$TMP/stderr" "COPILOT_TASK_WAIT_TIMEOUT_SECONDS must be a positive integer"
-[ ! -s "$LOG" ]
-
-reset_tmux
-COPILOT_TASK_WAIT_TIMEOUT_SECONDS=invalid \
-  assert_fails_with 2 "$BIN_DIR/agent-stack" copilot timeout-invalid
-assert_contains "$TMP/stderr" "COPILOT_TASK_WAIT_TIMEOUT_SECONDS must be a positive integer"
-[ ! -s "$LOG" ]
-
-reset_tmux
-COPILOT_TASK_WAIT_TIMEOUT_SECONDS=00 \
-  assert_fails_with 2 "$BIN_DIR/agent-stack" copilot timeout-zero
-assert_contains "$TMP/stderr" "COPILOT_TASK_WAIT_TIMEOUT_SECONDS must be a positive integer"
-[ ! -s "$LOG" ]
+run_agent "$BIN_DIR/agent-stack" copilot legacy-timeout
+assert_contains "$LOG" "env MAILBOX_SELF_ADDRESS=copilot:legacy-timeout copilot"
+assert_not_contains "$LOG" "COPILOT_TASK_WAIT_TIMEOUT_SECONDS"
 rm -f "$TMP/config/remote-agent-stack/config"
 
 for backend in copilot claude codex grok; do
