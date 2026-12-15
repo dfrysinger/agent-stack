@@ -71,9 +71,11 @@ managed Macs whose inbound tailnet IPv4 is blackholed:
 screens://[fd7a:115c:a1e0::xxxx:xxxx]:15900
 ```
 
-Do not run the sandboxed Tailscale GUI app alongside the Homebrew `tailscaled`
-used by this stack. They register as separate tailnet devices, and the CLI may
-select the GUI node instead of the Homebrew node that provides Tailscale SSH.
+The stack pins Screen Sharing to Homebrew's
+`/var/run/tailscaled.socket`. This keeps the mapping and printed URL on the
+Homebrew node even when the Tailscale GUI app is simultaneously connected to a
+different tailnet. Commands that omit `--socket` may still select the GUI node;
+that automatic selection is intentionally not used here.
 
 ## Automatic agent help
 

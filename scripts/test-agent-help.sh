@@ -15,6 +15,9 @@ EOF
 
 cat > "$TEMP_ROOT/bin/tailscale" <<'EOF'
 #!/bin/bash
+printf '%s\n' "${1:-}" >> "${TAILSCALE_ARGS_LOG:-/dev/null}"
+[ "${1:-}" = "--socket=/test/tailscaled.socket" ] || exit 2
+shift
 if [ "${1:-}" = ip ] && [ "${2:-}" = -6 ]; then
   printf '%s\n' 'fd7a:115c:a1e0::1234:5678'
 elif [ "${NO_DNS:-false}" = true ]; then
@@ -47,9 +50,11 @@ chmod +x "$TEMP_ROOT/bin/fake-sudo"
 
 export PATH="$TEMP_ROOT/bin:/usr/bin:/bin"
 export TAILSCALE_BIN="$TEMP_ROOT/bin/tailscale"
+export TAILSCALE_ARGS_LOG="$TEMP_ROOT/tailscale-args.log"
 export SS_SUDO_BIN="$TEMP_ROOT/bin/fake-sudo"
 export SS_ROOT_HELPER="/fake/ss-on-demand"
 printf '%s\n' "SCREEN_SHARING_PORT='17777'" > "$TEMP_ROOT/root-config"
+printf '%s\n' "TAILSCALE_SOCKET='/test/tailscaled.socket'" >> "$TEMP_ROOT/root-config"
 export SS_ROOT_CONFIG_FILE="$TEMP_ROOT/root-config"
 
 RESULT="$("$REPO_ROOT/bin/agent-screen" on 2 --json 2> "$TEMP_ROOT/agent-screen.err")"
@@ -103,11 +108,14 @@ mkdir -p "$HELPER_ROOT/state"
 cat > "$HELPER_ROOT/config" <<EOF
 INSTALL_USER='$(id -un)'
 TAILSCALE_BIN='$HELPER_ROOT/tailscale'
+TAILSCALE_SOCKET='/test/tailscaled.socket'
 SCREEN_SHARING_PORT='16666'
 EOF
 cat > "$HELPER_ROOT/tailscale" <<EOF
 #!/bin/bash
 printf '%s\n' 'Warning: client version "1.0" != tailscaled server version "2.0"' >&2
+[ "\${1:-}" = "--socket=/test/tailscaled.socket" ] || exit 2
+shift
 state='$HELPER_ROOT/mapping'
 if [ "\${1:-}" = serve ] && [ "\${2:-}" = status ]; then
   [ ! -f '$HELPER_ROOT/fail-status' ] || exit 1
