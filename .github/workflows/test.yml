@@ -1,0 +1,61 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    # macOS ships /bin/bash 3.2, which is the shell the launcher must support.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install tmux
+        run: brew install tmux
+      - name: Syntax check
+        run: |
+          for f in bin/agent install.sh uninstall.sh scripts/*.sh; do
+            /bin/bash -n "$f"
+          done
+      - name: Launcher tests
+        run: /bin/bash scripts/agent.test.sh
+      - name: Help tests
+        run: /bin/bash scripts/test-agent-help.sh
+      - name: Command link tests
+        run: /bin/bash scripts/manage-command-links.test.sh
+      - name: Uninstall tests
+        run: /bin/bash scripts/uninstall-commands.test.sh
+      - name: Session cache tests
+        run: python3 scripts/session-cache.test.py
+      - name: Node tests
+        run: node --test scripts/*.test.mjs
+      - name: PTY acceptance
+        run: script -q /dev/null /bin/bash scripts/agent-pty-acceptance.sh
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows launcher tests
+        shell: pwsh
+        run: ./scripts/agent-windows.test.ps1
+      - name: Windows installer tests
+        shell: pwsh
+        run: ./scripts/install-windows.test.ps1
+      - name: Windows command link tests
+        shell: pwsh
+        run: ./scripts/manage-windows-command-links.test.ps1
