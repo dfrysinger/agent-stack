@@ -46,16 +46,18 @@ jobs:
         run: script -q /dev/null /bin/bash scripts/agent-pty-acceptance.sh
 
   windows:
+    # Each script fails by throwing. The trailing exit 0 discards the exit code
+    # left by native commands the tests run on purpose.
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Windows launcher tests
         shell: pwsh
-        run: ./scripts/agent-windows.test.ps1
+        run: ./scripts/agent-windows.test.ps1; exit 0
       - name: Windows installer tests
         shell: pwsh
-        run: ./scripts/install-windows.test.ps1
+        run: ./scripts/install-windows.test.ps1; exit 0
       - name: Windows command link tests
         shell: pwsh
-        run: ./scripts/manage-windows-command-links.test.ps1
+        run: ./scripts/manage-windows-command-links.test.ps1; exit 0
