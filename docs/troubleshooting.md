@@ -141,8 +141,11 @@ reused, read, or skipped, along with elapsed time. Longer scans report progress
 about every two seconds as work completes. Disk contention and system load can
 still increase lookup time.
 
-Sessions with recorded work take priority over empty sessions; the most recently
-updated session in that group wins. The retirement list is read on each launch.
+Sessions whose current directory is the named agent workspace or any directory
+below it are eligible. This keeps a session attached when work moves into a
+repository inside the agent workspace. Sessions with recorded work take
+priority over empty sessions; the most recently updated session in that group
+wins. The retirement list is read on each launch.
 The cache never stores a winning session ID.
 
 The disposable cache is

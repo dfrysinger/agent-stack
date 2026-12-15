@@ -22,8 +22,8 @@ keychain behavior, or attachment to an existing tmux session.
 5. Read new or changed files using eight parallel readers. Parse `cwd`, `id`,
    `updated_at` and `summary_count` for every workspace, not just the requested
    one, so another launch can reuse those records.
-6. Apply the existing selection rules: exact workspace match, exclude retired
-   IDs, prefer nonempty/nonzero `summary_count`, then greatest `updated_at`.
+6. Apply the selection rules: the session `cwd` is the workspace or a directory
+   below it, exclude retired IDs, prefer nonempty/nonzero `summary_count`, then greatest `updated_at`.
    Equal-ranked sessions retain the first sorted directory. With no eligible
    session, the launcher uses its deterministic UUID fallback.
 7. Publish changed cache entries atomically. Deleted and inaccessible metadata

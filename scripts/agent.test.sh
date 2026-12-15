@@ -401,6 +401,14 @@ run_agent "$BIN_DIR/agent-stack" copilot selected
 assert_contains "$LOG" "--session-id='77777777-7777-7777-7777-777777777777'"
 [ -f "$HOME_DIR/.copilot/session-state/tie-a/rotation.barrier" ]
 
+write_copilot_session descendant 88888888-8888-8888-8888-888888888888 \
+  "$COPILOT_BASE/agent-selected/github-replica" 2026-08-08T10:00:00Z 1
+write_copilot_session prefix-sibling 99999999-9999-9999-9999-999999999999 \
+  "$COPILOT_BASE/agent-selected-other" 2026-08-09T10:00:00Z 1
+reset_tmux
+run_agent "$BIN_DIR/agent-stack" copilot selected
+assert_contains "$LOG" "--session-id='88888888-8888-8888-8888-888888888888'"
+
 reset_tmux
 fallback="$(python3 -c "import uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, 'remote-agent-stack/native-retired-fallback'))")"
 mkdir -p "$HOME_DIR/.copilot/session-state/$fallback"
