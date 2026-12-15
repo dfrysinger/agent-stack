@@ -699,7 +699,7 @@ chmod +x "$BIN_DIR/env"
 : >"$NATIVE_ENV_LOG"
 
 run_native_launcher() {
-  /usr/bin/env \
+  /usr/bin/env -u TMUX -u TMUX_PANE \
     PATH="$BIN_DIR:/usr/bin:/bin" \
     NATIVE_LOG="$NATIVE_LOG" \
     NATIVE_SERVER_PID="$NATIVE_SERVER_PID" \

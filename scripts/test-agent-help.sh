@@ -75,6 +75,9 @@ assert data == {
 "$REPO_ROOT/bin/agent-screen" on --json |
   /usr/bin/python3 -c 'import json,sys; assert json.load(sys.stdin)["enabled"] is True'
 
+TAILSCALE_SOCKET=/other/tailscaled.socket "$REPO_ROOT/bin/agent-screen" on 1 --json |
+  /usr/bin/python3 -c 'import json,sys; assert json.load(sys.stdin)["enabled"] is True'
+
 "$REPO_ROOT/bin/agent-screen" off --json |
   /usr/bin/python3 -c 'import json,sys; assert json.load(sys.stdin) == {"enabled": False}'
 

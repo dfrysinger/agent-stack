@@ -29,14 +29,16 @@ SUDO_BIN="${SS_SUDO_BIN:-sudo}"
 ROOT_STATE=/var/db/remote-agent-stack/screen-sharing-lease
 SS_UNIT=system/com.apple.screensharing
 TAILSCALE_BIN="${TAILSCALE_BIN:-$(command -v tailscale 2>/dev/null || true)}"
-TAILSCALE_SOCKET="${TAILSCALE_SOCKET:-$(
+# The root helper always uses the socket from its root config, so that value
+# wins here too; otherwise the URL could describe a different Tailscale node.
+ROOT_TAILSCALE_SOCKET="$(
   awk -F= '$1=="TAILSCALE_SOCKET" {
     gsub(/\047/, "", $2)
     print $2
     exit
   }' "$ROOT_CONFIG_FILE" 2>/dev/null || true
-)}"
-: "${TAILSCALE_SOCKET:=/var/run/tailscaled.socket}"
+)"
+TAILSCALE_SOCKET="${ROOT_TAILSCALE_SOCKET:-${TAILSCALE_SOCKET:-/var/run/tailscaled.socket}}"
 
 read_config_var() {
   local name="$1"
