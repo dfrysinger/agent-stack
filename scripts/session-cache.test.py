@@ -128,6 +128,41 @@ class SessionCacheTests(unittest.TestCase):
         self.run_selector(A)
         self.assertIn("2 reused, 0 read, 2 skipped", self.run_selector(A).stderr)
 
+    def test_descendant_workspace_is_owned_but_prefix_sibling_is_not(self):
+        self.write("root", A, "2026-08-01")
+        self.write("child", B, "2026-08-02", cwd=self.workspace + "/github-replica")
+        self.write(
+            "prefix-sibling",
+            "33333333-3333-3333-3333-333333333333",
+            "2026-08-03",
+            cwd=self.workspace + "-other",
+        )
+        self.run_selector(B)
+
+    def test_missing_or_relative_cwd_is_not_owned_from_inside_workspace(self):
+        workspace = os.path.realpath(self.base) + "/workspace"
+        self.write("root", A, "2026-08-01", cwd=workspace)
+        missing = self.root / "missing" / "workspace.yaml"
+        missing.parent.mkdir()
+        missing.write_text(f"id: {B}\nupdated_at: 2026-08-02\nsummary_count: 1\n")
+        self.write("relative", "33333333-3333-3333-3333-333333333333", "2026-08-03", cwd="nested")
+        os.makedirs(workspace + "/nested")
+        result = subprocess.run(self.command(workspace), input=SOURCE, text=True,
+                                capture_output=True, env=self.env, cwd=workspace, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, A + "\n", result.stderr)
+
+    def test_rotation_exclusions_apply_to_cached_descendants(self):
+        self.write("root", A, "2026-08-01")
+        child = self.write("child", B, "2026-08-02", cwd=self.workspace + "/repo/nested")
+        self.run_selector(B)
+        barrier = child.parent / "rotation.barrier"
+        barrier.touch()
+        self.assertIn("2 reused, 0 read", self.run_selector(A).stderr)
+        barrier.unlink()
+        self.retired.write_text(B + "\n")
+        self.assertIn("2 reused, 0 read", self.run_selector(A).stderr)
+
     def test_unstable_read_retries_then_uses_uncached_fallback(self):
         path = self.write("a")
         replacement = path.read_text().replace(A, B)
