@@ -75,7 +75,9 @@ The stack pins Screen Sharing to Homebrew's
 `/var/run/tailscaled.socket`. This keeps the mapping and printed URL on the
 Homebrew node even when the Tailscale GUI app is simultaneously connected to a
 different tailnet. Commands that omit `--socket` may still select the GUI node;
-that automatic selection is intentionally not used here.
+that automatic selection is intentionally not used here. The root helper,
+`agent-screen` and the uninstaller all take the socket from the root config,
+so they always talk to the same node.
 
 ## Automatic agent help
 

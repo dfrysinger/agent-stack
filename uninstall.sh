@@ -124,9 +124,21 @@ elif [ -f "$SS_ROOT_DST" ]; then
       }' "$CONFIG_DIR/config" 2>/dev/null || true
     )"
     SCREEN_SHARING_PORT="${SCREEN_SHARING_PORT:-15900}"
+    # Talk to the same daemon as the installed helper. Older root configs have
+    # no socket line; their helpers used the CLI default, so this does too.
+    TAILSCALE_SOCKET="$(
+      awk -F= '$1=="TAILSCALE_SOCKET" {
+        gsub(/\047/, "", $2)
+        print $2
+        exit
+      }' "$SS_ROOT_CONFIG_DIR/screen-sharing.conf" 2>/dev/null || true
+    )"
+    TAILSCALE_SOCKET_ARG=()
+    [ -z "$TAILSCALE_SOCKET" ] || TAILSCALE_SOCKET_ARG=("--socket=$TAILSCALE_SOCKET")
     if command -v tailscale >/dev/null 2>&1; then
       MAPPING_TARGET="$(
-        tailscale serve status --json 2>/dev/null |
+        tailscale ${TAILSCALE_SOCKET_ARG[@]+"${TAILSCALE_SOCKET_ARG[@]}"} \
+          serve status --json 2>/dev/null |
           /usr/bin/python3 -c '
 import json, sys
 port = sys.argv[1]
@@ -139,7 +151,8 @@ except Exception:
       )"
       if [ "$MAPPING_TARGET" = "localhost:5900" ] ||
          [ "$MAPPING_TARGET" = "tcp://localhost:5900" ]; then
-        tailscale serve --yes --tcp "$SCREEN_SHARING_PORT" off >/dev/null
+        tailscale ${TAILSCALE_SOCKET_ARG[@]+"${TAILSCALE_SOCKET_ARG[@]}"} \
+          serve --yes --tcp "$SCREEN_SHARING_PORT" off >/dev/null
       fi
     fi
     sudo bash -euo pipefail <<PRIVILEGED_REMOVE
