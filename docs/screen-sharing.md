@@ -56,21 +56,26 @@ eight hours and does not prompt for a password after installation.
 
 ### Connect from Screens
 
-`agent-screen on` prints a clickable URL using the short hostname derived from
-`Self.DNSName` in `tailscale status --json` and the configured port:
+`agent-screen on` prints a clickable URL using the complete MagicDNS hostname
+from `Self.DNSName` in `tailscale status --json` and the configured port:
 
 ```
-screens://macbook-air:15900
+screens://macbook-air.example-tailnet.ts.net:15900
 ```
 
 The command refuses to open access if it cannot resolve the current
-Tailscale hostname. On a host whose inbound IPv4 is blackholed (see
-below), the MagicDNS hostname normally selects the working tailnet
-route. For manual diagnostics, the equivalent IPv6 form is:
+Tailscale hostname. It also prints an explicit bracketed IPv6 fallback for
+managed Macs whose inbound tailnet IPv4 is blackholed:
 
 ```
-vnc://[fd7a:115c:a1e0::xxxx:xxxx]:15900
+screens://[fd7a:115c:a1e0::xxxx:xxxx]:15900
 ```
+
+The stack pins Screen Sharing to Homebrew's
+`/var/run/tailscaled.socket`. This keeps the mapping and printed URL on the
+Homebrew node even when the Tailscale GUI app is simultaneously connected to a
+different tailnet. Commands that omit `--socket` may still select the GUI node;
+that automatic selection is intentionally not used here.
 
 ## Automatic agent help
 

@@ -63,6 +63,10 @@ if [ ! -x "${TAILSCALE_BIN:-}" ]; then
   echo "configured Tailscale CLI is not executable" >&2
   exit 1
 fi
+case "${TAILSCALE_SOCKET:-}" in
+  /*) ;;
+  *) echo "configured Tailscale socket must be an absolute path" >&2; exit 1 ;;
+esac
 
 mkdir -p "$STATE_DIR"
 if [ "$TEST_MODE" != "true" ]; then
@@ -109,11 +113,28 @@ run_timeout() {
 }
 
 tailscale_as_user() {
+  local stderr_file="$STATE_DIR/tailscale-stderr.$$" status
+  (umask 077 && : > "$stderr_file")
   if [ "$TEST_MODE" = "true" ]; then
-    run_timeout 15 "$TAILSCALE_BIN" "$@"
-    return
+    if run_timeout 15 "$TAILSCALE_BIN" --socket="$TAILSCALE_SOCKET" "$@" 2>"$stderr_file"; then
+      status=0
+    else
+      status=$?
+    fi
+  else
+    if run_timeout 15 /usr/bin/sudo -n -u "$INSTALL_USER" -- \
+      "$TAILSCALE_BIN" --socket="$TAILSCALE_SOCKET" "$@" 2>"$stderr_file"; then
+      status=0
+    else
+      status=$?
+    fi
   fi
-  run_timeout 15 /usr/bin/sudo -n -u "$INSTALL_USER" -- "$TAILSCALE_BIN" "$@"
+  /usr/bin/awk '
+    /^Warning: client version ".*" != tailscaled server version ".*"$/ { next }
+    { print }
+  ' "$stderr_file" >&2
+  rm -f "$stderr_file"
+  return "$status"
 }
 
 read_expiry() {
