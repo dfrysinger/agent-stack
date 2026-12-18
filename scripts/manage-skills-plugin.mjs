@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 export const PLUGIN_NAME = "dfrysinger-skills";
 export const MARKETPLACE_NAME = "dfrysinger-skills";
 export const SOURCE_REPO = "dfrysinger/skills";
-export const SUPPORTED_CLIS = ["copilot", "claude", "codex", "grok"];
+export const SUPPORTED_CLIS = ["copilot", "claude", "codex", "grok", "agy"];
 
 function defaultStatePath(home = homedir()) {
   return join(
@@ -272,9 +272,55 @@ function grokPlugin(run) {
   };
 }
 
+function agyPlugin(home, run) {
+  const entries = jsonList(
+    run("agy", ["plugin", "list", "--json"]),
+    "agy plugin list",
+  );
+  const entry = entries.find((item) => item?.name === PLUGIN_NAME);
+  if (!entry) return null;
+  const pluginPath =
+    typeof entry.path === "string" && entry.path
+      ? entry.path
+      : join(home, ".gemini", "config", "plugins", PLUGIN_NAME);
+  for (const rel of [
+    join(".antigravity-plugin", "plugin.json"),
+    join(".codex-plugin", "plugin.json"),
+  ]) {
+    const manifestPath = join(pluginPath, rel);
+    if (!existsSync(manifestPath)) continue;
+    try {
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      const repo =
+        typeof manifest?.repository === "string"
+          ? manifest.repository
+          : manifest?.repository?.url;
+      if (manifest?.name === PLUGIN_NAME && expectedGitSource(repo)) {
+        return { exactSource: true };
+      }
+    } catch {
+      // Malformed manifest is treated as foreign.
+    }
+  }
+  const gitConfig = join(pluginPath, ".git", "config");
+  if (existsSync(gitConfig)) {
+    try {
+      const content = readFileSync(gitConfig, "utf8");
+      const match = /^\s*url\s*=\s*(.+)\s*$/m.exec(content);
+      if (match && expectedGitSource(match[1])) return { exactSource: true };
+    } catch {
+      // Unreadable git config is treated as foreign.
+    }
+  }
+  return { exactSource: false };
+}
+
 function inventory(cli, home, run) {
   if (cli === "copilot") {
     return { plugin: copilotPlugin(home, run), marketplace: null };
+  }
+  if (cli === "agy") {
+    return { plugin: agyPlugin(home, run), marketplace: null };
   }
   if (cli === "claude") {
     return {
@@ -374,6 +420,20 @@ function commandFor(cli, operation) {
       "plugin:remove": [
         "grok",
         ["plugin", "uninstall", PLUGIN_NAME, "--confirm"],
+      ],
+    },
+    agy: {
+      "plugin:add": [
+        "agy",
+        ["plugin", "install", `https://github.com/${SOURCE_REPO}`],
+      ],
+      "plugin:update": [
+        "agy",
+        ["plugin", "install", `https://github.com/${SOURCE_REPO}`],
+      ],
+      "plugin:remove": [
+        "agy",
+        ["plugin", "uninstall", PLUGIN_NAME],
       ],
     },
   };
@@ -479,7 +539,7 @@ function reconcileSelected({
   live = inventory(cli, home, run);
   assertSelectedIdentity(cli, live);
 
-  if (cli !== "copilot") {
+  if (cli !== "copilot" && cli !== "agy") {
     if (!live.marketplace) {
       performMutation({
         cli,

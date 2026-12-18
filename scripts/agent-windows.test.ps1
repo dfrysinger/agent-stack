@@ -250,7 +250,7 @@ exit $LASTEXITCODE
     $exitCode = Invoke-Launcher @("--help")
     Assert-Equal $exitCode 0 "global help exit"
     Assert-True ((Get-Content $stdoutPath -Raw).Contains(
-        "agent-stack <copilot|claude|codex> <name>"
+        "agent-stack <copilot|claude|codex|agy> <name>"
     )) "global help content"
 
     $exitCode = Invoke-Launcher @("copilot")

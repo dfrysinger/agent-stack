@@ -3,7 +3,7 @@
 #
 # The canonical command selects a backend explicitly. The long aliases
 # select it from their invocation name:
-#   agent-stack <copilot|claude|codex|grok|opencode> <name>
+#   agent-stack <copilot|claude|codex|grok|opencode|agy> <name>
 #   copilot-agent <name>
 #   claude-agent <name>
 #   codex-agent <name>
@@ -321,7 +321,7 @@ INVOCATION="$(basename "$0")"
 
 usage_global() {
   cat <<USAGE
-Usage: $INVOCATION <copilot|claude|codex|grok|opencode> <Name>
+Usage: $INVOCATION <copilot|claude|codex|grok|opencode|agy> <Name>
   Launch or reattach to a named agent session.
 
 Examples:
@@ -330,6 +330,7 @@ Examples:
   $INVOCATION codex alpha
   $INVOCATION grok alpha
   $INVOCATION opencode alpha
+  $INVOCATION agy alpha
 
 Options:
   -h, --help   Show this help and exit.
@@ -355,8 +356,8 @@ Options:
 Config:
   ~/.config/remote-agent-stack/config
   Env: COPILOT_WORKSPACE_BASE, CLAUDE_WORKSPACE_BASE, CODEX_WORKSPACE_BASE,
-       GROK_WORKSPACE_BASE, OPENCODE_WORKSPACE_BASE,
-       COPILOT_BIN, CLAUDE_BIN, CODEX_BIN, GROK_BIN, OPENCODE_BIN,
+       GROK_WORKSPACE_BASE, OPENCODE_WORKSPACE_BASE, AGY_WORKSPACE_BASE,
+       COPILOT_BIN, CLAUDE_BIN, CODEX_BIN, GROK_BIN, OPENCODE_BIN, AGY_BIN,
        AGENT_DIR_PREFIX, ALLOW_ALL,
        MAILBOX_INTEGRATION, MAILBOX_SCRIPTS_DIR
 USAGE
@@ -370,7 +371,7 @@ case "$INVOCATION" in
         usage_global
         exit 0
         ;;
-      copilot|claude|codex|grok|opencode)
+      copilot|claude|codex|grok|opencode|agy)
         BACKEND="$1"
         shift
         ;;
@@ -385,6 +386,7 @@ case "$INVOCATION" in
   codex-agent)   BACKEND="codex" ;;
   grok-agent)    BACKEND="grok" ;;
   opencode-agent) BACKEND="opencode" ;;
+  agy-agent)     BACKEND="agy" ;;
   ca|cc|co)
     echo "'$INVOCATION' is retired; use agent-stack or a descriptive backend alias." >&2
     echo "  agent-stack copilot <Name>  or  copilot-agent <Name>" >&2
@@ -392,6 +394,7 @@ case "$INVOCATION" in
     echo "  agent-stack codex <Name>    or  codex-agent <Name>" >&2
     echo "  agent-stack grok <Name>     or  grok-agent <Name>" >&2
     echo "  agent-stack opencode <Name> or  opencode-agent <Name>" >&2
+    echo "  agent-stack agy <Name>      or  agy-agent <Name>" >&2
     exit 2
     ;;
   *)
@@ -438,10 +441,12 @@ fi
 : "${CLAUDE_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/claude-workspace}"
 : "${CODEX_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/codex-workspace}"
 : "${GROK_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/grok-workspace}"
+: "${AGY_WORKSPACE_BASE:=$HOME/Library/CloudStorage/Dropbox/agy-workspace}"
 : "${COPILOT_BIN:=copilot}"
 : "${CLAUDE_BIN:=claude}"
 : "${CODEX_BIN:=codex}"
 : "${GROK_BIN:=grok}"
+: "${AGY_BIN:=agy}"
 : "${OPENCODE_WORKSPACE_BASE:=$HOME/opencode-workspace}"
 : "${OPENCODE_BIN:=opencode}"
 : "${AGENT_DIR_PREFIX:=agent-}"
@@ -472,6 +477,11 @@ case "$BACKEND" in
     AGENT_BIN="$OPENCODE_BIN"
     WORKSPACE_BASE="$OPENCODE_WORKSPACE_BASE"
     SESSION_PREFIX="opencode-"
+    ;;
+  agy)
+    AGENT_BIN="$AGY_BIN"
+    WORKSPACE_BASE="$AGY_WORKSPACE_BASE"
+    SESSION_PREFIX="agy-"
     ;;
 esac
 
@@ -514,6 +524,7 @@ MAILBOX_POKE_PROVIDER_AWARE=false
 CLAUDE_MAILBOX_SETTINGS_ARG=""
 CODEX_NATIVE_MAILBOX=false
 CODEX_MAILBOX_WATCHER=""
+AGY_MAILBOX_ROOT=""
 if [ "$BACKEND" != opencode ] && [ "${MAILBOX_INTEGRATION:-false}" = "true" ]; then
   if [ -n "${MAILBOX_SCRIPTS_DIR:-}" ]; then
     [ -x "$MAILBOX_SCRIPTS_DIR/mailbox-poke.sh" ] &&
@@ -522,6 +533,7 @@ if [ "$BACKEND" != opencode ] && [ "${MAILBOX_INTEGRATION:-false}" = "true" ]; t
     for _p in \
       "$HOME/.copilot/installed-plugins/_direct/dfrysinger--skills/skills/mailbox/scripts/mailbox-poke.sh" \
       "$HOME/.claude/plugins/repos/dfrysinger/skills/skills/mailbox/scripts/mailbox-poke.sh" \
+      "$HOME/.gemini/config/plugins/dfrysinger-skills/skills/mailbox/scripts/mailbox-poke.sh" \
       "$HOME/code/skills/skills/mailbox/scripts/mailbox-poke.sh" \
       "$HOME/.copilot/skills/mailbox/scripts/mailbox-poke.sh" \
       "$HOME/.grok/installed-plugins/"*/skills/mailbox/scripts/mailbox-poke.sh; do
@@ -627,6 +639,17 @@ PY
         echo "Upgrade or reinstall the dfrysinger/skills plugin; mailbox envelopes will remain pending." >&2
       fi
     fi
+  elif [ "$BACKEND" = "agy" ]; then
+    if [ -n "${MAILBOX_SCRIPTS_DIR:-}" ]; then
+      AGY_MAILBOX_ROOT="$MAILBOX_SCRIPTS_DIR"
+    else
+      for _p in \
+        "$HOME/.gemini/config/plugins/dfrysinger-skills/skills/mailbox/scripts/agy-mailbox-hook.mjs" \
+        "$HOME/code/skills/skills/mailbox/scripts/agy-mailbox-hook.mjs" \
+        "$HOME/.copilot/installed-plugins/_direct/dfrysinger--skills/skills/mailbox/scripts/agy-mailbox-hook.mjs"; do
+        [ -f "$_p" ] && { AGY_MAILBOX_ROOT="$(dirname "$_p")"; break; }
+      done
+    fi
   fi
 fi
 
@@ -635,6 +658,7 @@ if [ -z "$ACTIVE_MAILBOX_SCRIPTS_DIR" ]; then
   case "$BACKEND" in
     claude) ACTIVE_MAILBOX_SCRIPTS_DIR="${CLAUDE_MAILBOX_ROOT:-}" ;;
     codex) ACTIVE_MAILBOX_SCRIPTS_DIR="${CODEX_MAILBOX_ROOT:-}" ;;
+    agy) ACTIVE_MAILBOX_SCRIPTS_DIR="${AGY_MAILBOX_ROOT:-}" ;;
     *)
       [ -n "$MAILBOX_POKE" ] &&
         ACTIVE_MAILBOX_SCRIPTS_DIR="$(dirname "$MAILBOX_POKE")"
@@ -757,6 +781,7 @@ if tmux has-session -t "=$SESSION" 2>/dev/null; then
       true
   )"
   if [ -n "$MAILBOX_POKE" ] &&
+     [ "$BACKEND" != "agy" ] &&
      { [ "$BACKEND" != "claude" ] || [ "$SESSION_NATIVE_CLAUDE_MAILBOX" != "true" ]; } &&
      { [ "$BACKEND" != "codex" ] || [ "$SESSION_NATIVE_CODEX_MAILBOX" != "true" ]; }; then
     ( poke_mailbox ) &
@@ -1226,6 +1251,54 @@ PY
       CMD="$CMD --auto"
     fi
     ;;
+  agy)
+    # Antigravity CLI records each workspace's latest conversation ID via the
+    # dfrysinger-skills SessionStart hook so restarting a named session resumes
+    # only this workspace's conversation without colliding across workspaces.
+    AGY_RESUME_ID=""
+    AGY_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/remote-agent-stack/agy-sessions"
+    AGY_APP_DATA="${ANTIGRAVITY_APP_DATA_DIR:-$HOME/.gemini/antigravity-cli}"
+    if [ -d "$AGY_STATE_DIR" ]; then
+      AGY_RESUME_ID="$(
+        python3 - "$AGY_STATE_DIR" "$AGY_APP_DATA" "$DIR" <<'PY'
+import hashlib
+import json
+import os
+import re
+import sys
+
+state_dir, app_data, workspace = sys.argv[1:]
+try:
+    physical = os.path.realpath(workspace)
+except OSError:
+    physical = os.path.abspath(workspace)
+key = hashlib.sha256(physical.encode("utf-8")).hexdigest()[:32]
+state_path = os.path.join(state_dir, f"{key}.json")
+try:
+    with open(state_path, encoding="utf-8") as stream:
+        data = json.load(stream)
+except (OSError, ValueError):
+    raise SystemExit(0)
+conv_id = data.get("conversationId") if isinstance(data, dict) else None
+if not isinstance(conv_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", conv_id):
+    raise SystemExit(0)
+brain_dir = os.path.join(app_data, "brain", conv_id)
+conv_pb = os.path.join(app_data, "conversations", f"{conv_id}.pb")
+if os.path.isdir(brain_dir) or os.path.isfile(conv_pb):
+    print(conv_id)
+PY
+      )" || AGY_RESUME_ID=""
+    fi
+
+    CMD="env$MAILBOX_SCRIPTS_ENV MAILBOX_SELF_ADDRESS=$MAILBOX_SELF_ADDRESS_Q AGY_AGENT_STACK=1 $AGENT_BIN"
+    if [ -n "$AGY_RESUME_ID" ]; then
+      printf -v AGY_RESUME_ID_Q '%q' "$AGY_RESUME_ID"
+      CMD="$CMD --conversation $AGY_RESUME_ID_Q"
+    fi
+    if [ "${ALLOW_ALL:-false}" = "true" ]; then
+      CMD="$CMD --dangerously-skip-permissions"
+    fi
+    ;;
 esac
 
 # Unlock the login keychain so credential helpers (git, gh, etc.) work in
@@ -1238,6 +1311,7 @@ fi
 
 echo "Starting $BACKEND in tmux session '$SESSION'..." >&2
 if [ -n "$MAILBOX_POKE" ] &&
+   [ "$BACKEND" != "agy" ] &&
    [ -z "$CLAUDE_MAILBOX_SETTINGS_ARG" ] &&
    [ "$CODEX_NATIVE_MAILBOX" != "true" ]; then
   ( poke_mailbox --wait ) &

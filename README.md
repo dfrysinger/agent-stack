@@ -3,13 +3,14 @@
 A native Windows launcher and macOS remote-host bootstrap for running named AI
 agent sessions with [GitHub Copilot
 CLI](https://github.com/github/copilot-cli), [Claude Code
-CLI](https://docs.claude.com/en/docs/claude-code), Codex CLI, or Grok Build.
+CLI](https://docs.claude.com/en/docs/claude-code), Codex CLI, Grok Build, or
+Google Antigravity CLI (`agy`).
 Choose a backend explicitly (`agent-stack copilot alpha`, `agent-stack claude alpha`,
-`agent-stack codex alpha`, or `agent-stack grok alpha`). Windows runs Copilot,
-Claude, and Codex natively in isolated named workspaces. macOS also keeps the
+`agent-stack codex alpha`, `agent-stack grok alpha`, or `agent-stack agy alpha`).
+Windows runs Copilot, Claude, Codex, and Antigravity CLI (`agy`) natively in isolated named workspaces. macOS also keeps the
 live TUI attachable from other devices over [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh)
 and `tmux`, with [Termius](https://termius.com) as the terminal client. Grok
-sessions are macOS-only.
+and OpenCode sessions are macOS-only.
 
 The end state: tap a host in Termius on your phone, land in the same
 agent CLI conversation your laptop left mid-thought.
@@ -39,29 +40,32 @@ section you need from the table of contents.
 ## What you get
 
 - A single multi-call wrapper (`bin/agent`) installed as `agent-stack` plus
-  the descriptive aliases `copilot-agent`, `claude-agent`, `codex-agent`, and `grok-agent`.
+  the descriptive aliases `copilot-agent`, `claude-agent`, `codex-agent`,
+  `grok-agent`, `opencode-agent`, and `agy-agent`.
   It launches or reattaches to a named agent session. Keychain unlock, `tmux` session
   management, and best-effort resumption of the previous CLI session
   for that name (Copilot: stable UUID via `--session-id`; Claude:
   `--continue`; Codex: `resume --last` when the workspace has history; Grok:
-  `--continue` when that workspace has a session) are all
+  `--continue` when that workspace has a session; Antigravity CLI: workspace-scoped
+  `--conversation <id>` recorded by the `dfrysinger-skills` `SessionStart` hook) are all
   handled.
 
   Each backend has its own workspace root and its own tmux session
-  namespace, so the four never collide:
+  namespace, so they never collide:
     - `agent-stack copilot alpha` → `$COPILOT_WORKSPACE_BASE/agent-alpha`, tmux `alpha`
     - `agent-stack claude alpha` → `$CLAUDE_WORKSPACE_BASE/agent-alpha`, tmux `claude-alpha`
     - `agent-stack codex alpha` → `$CODEX_WORKSPACE_BASE/agent-alpha`, tmux `codex-alpha`
     - `agent-stack grok alpha` → `$GROK_WORKSPACE_BASE/agent-alpha`, tmux `grok-alpha`
+    - `agent-stack agy alpha` → `$AGY_WORKSPACE_BASE/agent-alpha`, tmux `agy-alpha`
 
-  Copilot keeps its established unprefixed tmux names. Claude, Codex, and Grok use
-  backend prefixes, so the four namespaces do not collide. Matching
+  Copilot keeps its established unprefixed tmux names. Claude, Codex, Grok,
+  OpenCode, and Antigravity CLI use backend prefixes, so namespaces do not collide. Matching
   pre-release `copilot-<name>` sessions remain attachable but are not created.
 - A one-shot installer for OS-level prerequisites: Homebrew, `tmux`,
   Tailscale (CLI build), and the MagicDNS resolver fix that Homebrew's
   Tailscale formula leaves out.
 - An optional `request_help` MCP tool for Copilot CLI, Claude Code,
-  Codex CLI, and Grok Build. A blocked agent can send one bounded iMessage identified by
+  Codex CLI, Grok Build, and Google Antigravity CLI (`agy`). A blocked agent can send one bounded iMessage identified by
   its NATO-alphabet tmux session. The tool opens temporary Screen Sharing and
   includes a clickable `screens://` link using the Mac's actual Tailscale name.
 - Optional installation of [`dfrysinger/dreaming`](https://github.com/dfrysinger/dreaming)
@@ -78,6 +82,7 @@ section you need from the table of contents.
 | Launch or reattach Codex | `agent-stack codex <name>` or `codex-agent <name>` |
 | Launch or reattach Grok | `agent-stack grok <name>` or `grok-agent <name>` |
 | Launch or reattach OpenCode (macOS) | `agent-stack opencode <name>` or `opencode-agent <name>` |
+| Launch or reattach Antigravity CLI (`agy`) | `agent-stack agy <name>` or `agy-agent <name>` |
 | Enable bounded Screen Sharing | `agent-screen on [1-8]` |
 | Disable Screen Sharing | `agent-screen off` |
 | Inspect Screen Sharing | `agent-screen status` |
@@ -784,9 +789,10 @@ COPILOT_WORKSPACE_BASE="/Users/you/.../Dropbox/copilot-workspace"  # set during 
 CLAUDE_WORKSPACE_BASE="/Users/you/.../Dropbox/claude-workspace"    # set during install
 CODEX_WORKSPACE_BASE="/Users/you/.../Dropbox/codex-workspace"      # set during install
 GROK_WORKSPACE_BASE="/Users/you/.../Dropbox/grok-workspace"        # set during install
+AGY_WORKSPACE_BASE="/Users/you/.../Dropbox/agy-workspace"          # set during install
 MAILBOX_INTEGRATION="false"                                        # off by default
 ALLOW_ALL="false"                                                  # off by default
-AGENT_HELP_CLIS="copilot,claude,codex,grok"                        # complete desired set
+AGENT_HELP_CLIS="copilot,claude,codex,grok,agy"                    # complete desired set
 SCREEN_SHARING_PORT="15900"                                        # Tailscale TCP forward
 DESK_DISPLAY_COUNT="3"                                             # legacy compatibility setting
 SCREEN_SHARING_HOURS="1"                                           # automatic bounded lease
@@ -794,6 +800,7 @@ SCREEN_SHARING_HOURS="1"                                           # automatic b
 # CLAUDE_BIN="claude"
 # CODEX_BIN="codex"
 # GROK_BIN="grok"
+# AGY_BIN="agy"
 # AGENT_DIR_PREFIX="agent-"
 # MAILBOX_SCRIPTS_DIR="/absolute/path/to/skills/mailbox/scripts"
 # SESSION_WARN_MB="300"
@@ -843,7 +850,8 @@ local or staged Skills candidate.
 launch — Copilot: `--allow-all` (auto-approves tools, paths, URLs);
 Claude Code: `--dangerously-skip-permissions`; legacy Codex:
 `--dangerously-bypass-approvals-and-sandbox`; Grok:
-`--permission-mode bypassPermissions`. Codex rejects that flag on its
+`--permission-mode bypassPermissions`; Antigravity CLI (`agy`):
+`--dangerously-skip-permissions`. Codex rejects that flag on its
 native remote TUI path, so the mailbox watcher applies the equivalent policy
 to the exact thread before each queued mailbox turn. Interactive Codex turns
 before the first mailbox delivery retain the provider's default policy.

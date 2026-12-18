@@ -22,12 +22,26 @@ function fixture() {
   const home = mkdtempSync(join(tmpdir(), "skills-plugin-manager-"));
   const statePath = join(home, ".local", "state", "remote-agent-stack", "skills-plugin.json");
   const model = {
-    available: new Set(["copilot", "claude", "codex", "grok"]),
+    available: new Set(["copilot", "claude", "codex", "grok", "agy"]),
     plugin: {},
     marketplace: {},
     calls: [],
     fail: new Set(),
   };
+
+  function installAgyManifest(exact = true) {
+    const dir = join(home, ".gemini", "config", "plugins", PLUGIN_NAME, ".antigravity-plugin");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "plugin.json"),
+      `${JSON.stringify({
+        name: PLUGIN_NAME,
+        repository: exact
+          ? "https://github.com/dfrysinger/skills"
+          : "https://github.com/someone/foreign",
+      })}\n`,
+    );
+  }
 
   function installCopilotManifest(exact = true) {
     const directory = exact ? "dfrysinger--skills" : "someone--foreign";
@@ -141,6 +155,17 @@ function fixture() {
           : [],
       ));
     }
+    if (command === "agy" && args.join(" ") === "plugin list --json") {
+      return result(JSON.stringify(
+        model.plugin.agy
+          ? [{
+            name: PLUGIN_NAME,
+            enabled: true,
+            path: join(home, ".gemini", "config", "plugins", PLUGIN_NAME),
+          }]
+          : [],
+      ));
+    }
 
     if (command === "copilot" && args[1] === "install") {
       model.plugin.copilot = "dfrysinger/skills";
@@ -176,11 +201,16 @@ function fixture() {
       model.plugin.grok = null;
     } else if (command === "grok" && args[1] === "enable") {
       model.grokEnabled = true;
+    } else if (command === "agy" && args[1] === "install") {
+      model.plugin.agy = args[2];
+      installAgyManifest(true);
+    } else if (command === "agy" && args[1] === "uninstall") {
+      model.plugin.agy = null;
     }
     return result("{}");
   }
 
-  return { home, statePath, model, run, installCopilotManifest };
+  return { home, statePath, model, run, installCopilotManifest, installAgyManifest };
 }
 
 test("parses supported CLI sets", () => {
@@ -191,6 +221,7 @@ test("parses supported CLI sets", () => {
   ]);
   assert.deepEqual(parseCliList("none"), []);
   assert.deepEqual(parseCliList("grok,grok"), ["grok"]);
+  assert.deepEqual(parseCliList("agy,agy"), ["agy"]);
   assert.throws(() => parseCliList("other"));
 });
 
@@ -582,4 +613,45 @@ test("requires plugin support only for explicitly selected CLIs", () => {
     ...context,
   });
   assert.equal(explicit.errors.length, 1);
+});
+
+test("installs, updates, removes, and refuses foreign Antigravity CLI (agy) plugins", () => {
+  const context = fixture();
+  reconcile({
+    selected: ["agy"],
+    explicitSelected: ["agy"],
+    ...context,
+  });
+  const state = readState(context.statePath);
+  assert.equal(state.clis.agy.pluginOwned, true);
+  assert.equal(state.clis.agy.marketplaceOwned, false);
+  assert.equal(
+    context.model.calls.includes("agy plugin install https://github.com/dfrysinger/skills"),
+    true,
+  );
+
+  context.model.calls.length = 0;
+  reconcile({ selected: ["agy"], ...context });
+  assert.equal(
+    context.model.calls.includes("agy plugin install https://github.com/dfrysinger/skills"),
+    true,
+  );
+
+  reconcile({ selected: [], ...context });
+  assert.equal(context.model.plugin.agy, null);
+  assert.equal(existsSync(context.statePath), false);
+
+  const foreign = fixture();
+  foreign.model.plugin.agy = "foreign";
+  foreign.installAgyManifest(false);
+  const foreignResult = reconcile({
+    selected: ["agy"],
+    explicitSelected: ["agy"],
+    ...foreign,
+  });
+  assert.equal(foreignResult.errors.length, 1);
+  assert.equal(
+    foreign.model.calls.some((call) => call.includes("plugin install")),
+    false,
+  );
 });

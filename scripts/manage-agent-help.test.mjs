@@ -19,6 +19,7 @@ test("parses and deduplicates supported CLI lists", () => {
   ]);
   assert.deepEqual(parseCliList("none"), []);
   assert.deepEqual(parseCliList("grok,grok"), ["grok"]);
+  assert.deepEqual(parseCliList("agy,agy"), ["agy"]);
   assert.throws(() => parseCliList("copilot,other"));
 });
 
@@ -241,6 +242,63 @@ exit 1
       }),
     );
     assert.match(readFileSync(statePath, "utf8"), /\/other\/server\.mjs/);
+  } finally {
+    process.env.PATH = originalPath;
+  }
+});
+
+test("registers, removes, and refuses foreign Antigravity CLI (agy) agent-help entries", () => {
+  const home = mkdtempSync(join(tmpdir(), "agent-help-agy-"));
+  const bin = join(home, "bin");
+  const serverPath = join(home, "server.mjs");
+  const nodePath = "/opt/homebrew/bin/node";
+  const configPath = join(home, ".gemini", "config", "mcp_config.json");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "agy"),
+    `#!/bin/sh
+config=${JSON.stringify(configPath)}
+if [ "$1" = "--version" ]; then exit 0; fi
+if [ "$1" = "mcp" ] && [ "$2" = "add" ]; then
+  node -e 'const fs=require("fs"), path=require("path"); const [cfg,name,cmd,srv]=process.argv.slice(1); fs.mkdirSync(path.dirname(cfg),{recursive:true}); const data=fs.existsSync(cfg)?JSON.parse(fs.readFileSync(cfg,"utf8")):{}; data.mcpServers=data.mcpServers||{}; data.mcpServers[name]={command:cmd,args:[srv],disabled:false}; fs.writeFileSync(cfg, JSON.stringify(data,null,2)+"\\n");' "$config" "$3" "$5" "$6"
+  exit 0
+fi
+if [ "$1" = "mcp" ] && [ "$2" = "remove" ]; then
+  node -e 'const fs=require("fs"); const [cfg,name]=process.argv.slice(1); if(!fs.existsSync(cfg)) process.exit(0); const data=JSON.parse(fs.readFileSync(cfg,"utf8")); if(data.mcpServers) delete data.mcpServers[name]; fs.writeFileSync(cfg, JSON.stringify(data,null,2)+"\\n");' "$config" "$3"
+  exit 0
+fi
+echo "unexpected $*" >&2
+exit 1
+`,
+    { mode: 0o755 },
+  );
+  chmodSync(join(bin, "agy"), 0o755);
+
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${bin}:${originalPath}`;
+  try {
+    reconcile({ selected: ["agy"], nodePath, serverPath, home });
+    const installed = JSON.parse(readFileSync(configPath, "utf8"));
+    assert.equal(installed.mcpServers["agent-help"].command, nodePath);
+    assert.deepEqual(installed.mcpServers["agent-help"].args, [serverPath]);
+
+    reconcile({ selected: [], nodePath, serverPath, home });
+    const removed = JSON.parse(readFileSync(configPath, "utf8"));
+    assert.equal(removed.mcpServers["agent-help"], undefined);
+
+    // Foreign entry refusal
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          "agent-help": { command: "node", args: ["/other/server.mjs"] },
+        },
+      }),
+    );
+    assert.throws(() =>
+      reconcile({ selected: ["agy"], nodePath, serverPath, home }),
+    );
+    assert.match(readFileSync(configPath, "utf8"), /\/other\/server\.mjs/);
   } finally {
     process.env.PATH = originalPath;
   }
