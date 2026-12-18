@@ -56,7 +56,8 @@ try {
         "agent-stack.cmd",
         "copilot-agent.cmd",
         "claude-agent.cmd",
-        "codex-agent.cmd"
+        "codex-agent.cmd",
+        "agy-agent.cmd"
     )) {
         Assert-True (Test-Path -LiteralPath (Join-Path $bin $name) -PathType Leaf) (
             "missing installed command $name"
@@ -120,7 +121,8 @@ try {
         "agent-stack.cmd",
         "copilot-agent.cmd",
         "claude-agent.cmd",
-        "codex-agent.cmd"
+        "codex-agent.cmd",
+        "agy-agent.cmd"
     )) {
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $bin $name))) (
             "uninstaller preserved owned command $name"

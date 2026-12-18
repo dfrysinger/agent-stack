@@ -2,6 +2,8 @@
 
 set -euo pipefail
 
+unset MAILBOX_SCRIPTS_DIR MAILBOX_SELF_ADDRESS MAILBOX_INTEGRATION ALLOW_ALL AGY_AGENT_STACK
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WRAPPER="${WRAPPER:-$ROOT/bin/agent}"
 TMP="$(mktemp -d)"
@@ -29,11 +31,11 @@ if os.WIFSIGNALED(status):
 raise SystemExit(1)
 PYTHON
 
-for name in agent-stack copilot-agent claude-agent codex-agent grok-agent opencode-agent agent ca cc co remote-agent mystery-agent; do
+for name in agent-stack copilot-agent claude-agent codex-agent grok-agent opencode-agent agy-agent agent ca cc co remote-agent mystery-agent; do
   ln -s "$WRAPPER" "$BIN_DIR/$name"
 done
 
-for name in copilot claude grok opencode; do
+for name in copilot claude grok opencode agy; do
   printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN_DIR/$name"
   chmod +x "$BIN_DIR/$name"
 done
@@ -141,10 +143,11 @@ COPILOT_BASE="$TMP/copilot-workspace"
 CLAUDE_BASE="$TMP/claude-workspace"
 CODEX_BASE="$TMP/codex-workspace"
 GROK_BASE="$TMP/grok-workspace"
-mkdir -p "$COPILOT_BASE" "$CLAUDE_BASE" "$CODEX_BASE" "$GROK_BASE"
+AGY_BASE="$TMP/agy-workspace"
+mkdir -p "$COPILOT_BASE" "$CLAUDE_BASE" "$CODEX_BASE" "$GROK_BASE" "$AGY_BASE"
 
 run_agent() {
-  env -u TMUX \
+  env -u TMUX -u ANTIGRAVITY_APP_DATA_DIR \
     HOME="$HOME_DIR" \
     XDG_CONFIG_HOME="$TMP/config" \
     XDG_CACHE_HOME="$TMP/cache" \
@@ -157,12 +160,14 @@ run_agent() {
     CLAUDE_WORKSPACE_BASE="$CLAUDE_BASE" \
     CODEX_WORKSPACE_BASE="$CODEX_BASE" \
     GROK_WORKSPACE_BASE="$GROK_BASE" \
+    AGY_WORKSPACE_BASE="$AGY_BASE" \
+    XDG_STATE_HOME="$TMP/state" \
     SESSION_WARN_MB=0 \
     "$@"
 }
 
 run_agent_without_tmux() {
-  env -u TMUX \
+  env -u TMUX -u ANTIGRAVITY_APP_DATA_DIR \
     HOME="$HOME_DIR" \
     XDG_CONFIG_HOME="$TMP/config" \
     XDG_CACHE_HOME="$TMP/cache" \
@@ -174,6 +179,8 @@ run_agent_without_tmux() {
     CLAUDE_WORKSPACE_BASE="$CLAUDE_BASE" \
     CODEX_WORKSPACE_BASE="$CODEX_BASE" \
     GROK_WORKSPACE_BASE="$GROK_BASE" \
+    AGY_WORKSPACE_BASE="$AGY_BASE" \
+    XDG_STATE_HOME="$TMP/state" \
     SESSION_WARN_MB=0 \
     "$@"
 }
@@ -825,7 +832,7 @@ assert_contains "$LOG" "env MAILBOX_SELF_ADDRESS=copilot:legacy-timeout copilot"
 assert_not_contains "$LOG" "COPILOT_TASK_WAIT_TIMEOUT_SECONDS"
 rm -f "$TMP/config/remote-agent-stack/config"
 
-for backend in copilot claude codex grok; do
+for backend in copilot claude codex grok agy; do
   reset_tmux
   ALLOW_ALL=true run_agent "$BIN_DIR/agent-stack" "$backend" permissions
   case "$backend" in
@@ -833,8 +840,24 @@ for backend in copilot claude codex grok; do
     claude) flag="--dangerously-skip-permissions" ;;
     codex) flag="--dangerously-bypass-approvals-and-sandbox" ;;
     grok) flag="--permission-mode bypassPermissions" ;;
+    agy) flag="--dangerously-skip-permissions" ;;
   esac
   assert_contains "$LOG" "$flag"
 done
+
+# Antigravity CLI (agy) launcher alias, mailbox env, and workspace-scoped resume
+reset_tmux
+run_agent "$BIN_DIR/agy-agent" alpha
+assert_contains "$LOG" "new-session|agy-alpha|$AGY_BASE/agent-alpha|-d -s agy-alpha -c $AGY_BASE/agent-alpha"
+assert_contains "$LOG" "MAILBOX_SELF_ADDRESS=agy:alpha AGY_AGENT_STACK=1 agy"
+assert_not_contains "$LOG" "--conversation"
+
+reset_tmux
+AGY_WS_KEY="$("$PYTHON3_BIN" -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode("utf-8")).hexdigest()[:32])' "$AGY_BASE/agent-alpha")"
+mkdir -p "$TMP/state/remote-agent-stack/agy-sessions" "$HOME_DIR/.gemini/antigravity-cli/brain/conv-agy-123"
+printf '{"version":1,"conversationId":"conv-agy-123","cwd":"%s"}\n' "$AGY_BASE/agent-alpha" \
+  > "$TMP/state/remote-agent-stack/agy-sessions/$AGY_WS_KEY.json"
+run_agent "$BIN_DIR/agent-stack" agy alpha
+assert_contains "$LOG" "agy --conversation conv-agy-123"
 
 echo "agent wrapper tests passed"

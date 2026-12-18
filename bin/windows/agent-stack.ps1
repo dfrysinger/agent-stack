@@ -24,13 +24,14 @@ function Show-GlobalUsage {
     param([Parameter(Mandatory = $true)][string]$Invocation)
 
     @"
-Usage: $Invocation <copilot|claude|codex> <name>
+Usage: $Invocation <copilot|claude|codex|agy> <name>
   Launch or resume a named agent session.
 
 Examples:
   $Invocation copilot alpha
   $Invocation claude alpha
   $Invocation codex alpha
+  $Invocation agy alpha
 
 Options:
   -h, --help   Show this help and exit.
@@ -73,9 +74,11 @@ function Read-WindowsConfig {
         "COPILOT_WORKSPACE_BASE",
         "CLAUDE_WORKSPACE_BASE",
         "CODEX_WORKSPACE_BASE",
+        "AGY_WORKSPACE_BASE",
         "COPILOT_BIN",
         "CLAUDE_BIN",
         "CODEX_BIN",
+        "AGY_BIN",
         "AGENT_DIR_PREFIX",
         "ALLOW_ALL",
         "MAILBOX_INTEGRATION",
@@ -218,6 +221,7 @@ function Resolve-MailboxScript {
     }
     foreach ($root in @(
         (Join-Path $HomePath ".copilot\installed-plugins\_direct\dfrysinger--skills\skills\mailbox\scripts"),
+        (Join-Path $HomePath ".gemini\config\plugins\dfrysinger-skills\skills\mailbox\scripts"),
         (Join-Path $HomePath "code\skills\skills\mailbox\scripts")
     )) {
         [void]$roots.Add($root)
@@ -719,7 +723,7 @@ switch ($invocation) {
             exit 0
         }
         if ($remainingArguments.Count -lt 1 -or
-            $remainingArguments[0] -notin @("copilot", "claude", "codex")) {
+            $remainingArguments[0] -notin @("copilot", "claude", "codex", "agy")) {
             [Console]::Error.WriteLine((Show-GlobalUsage $invocation))
             exit 2
         }
@@ -729,6 +733,7 @@ switch ($invocation) {
     "copilot-agent" { $backend = "copilot" }
     "claude-agent" { $backend = "claude" }
     "codex-agent" { $backend = "codex" }
+    "agy-agent" { $backend = "agy" }
     default {
         Stop-AgentStack "Unsupported invocation name: $invocation"
     }
@@ -772,6 +777,7 @@ $workspaceSetting = switch ($backend) {
     "copilot" { "COPILOT_WORKSPACE_BASE" }
     "claude" { "CLAUDE_WORKSPACE_BASE" }
     "codex" { "CODEX_WORKSPACE_BASE" }
+    "agy" { "AGY_WORKSPACE_BASE" }
 }
 $defaultWorkspace = Join-Path $homePath "agent-workspaces\$backend"
 $workspaceBase = Resolve-AbsoluteDirectory (
@@ -796,11 +802,13 @@ $binarySetting = switch ($backend) {
     "copilot" { "COPILOT_BIN" }
     "claude" { "CLAUDE_BIN" }
     "codex" { "CODEX_BIN" }
+    "agy" { "AGY_BIN" }
 }
 $defaultBinary = switch ($backend) {
     "copilot" { "copilot" }
     "claude" { "claude" }
     "codex" { "codex" }
+    "agy" { "agy" }
 }
 $executable = Resolve-AgentExecutable (
     [string](Get-Setting $config $binarySetting $defaultBinary)
@@ -882,7 +890,45 @@ if ($backend -eq "copilot") {
     if ($allowAll) {
         [void]$childArguments.Add("--dangerously-skip-permissions")
     }
-} else {
+} elseif ($backend -eq "agy") {
+    $env:AGY_AGENT_STACK = "1"
+    $stateBase = $env:XDG_STATE_HOME
+    if ([string]::IsNullOrWhiteSpace($stateBase)) {
+        $stateBase = Join-Path $homePath ".local\state"
+    }
+    $appData = $env:ANTIGRAVITY_APP_DATA_DIR
+    if ([string]::IsNullOrWhiteSpace($appData)) {
+        $appData = Join-Path $homePath ".gemini\antigravity-cli"
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($workspace))
+        $workspaceKey = ([BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant()).Substring(0, 32)
+    } finally {
+        $sha.Dispose()
+    }
+    $sessionStatePath = Join-Path $stateBase "remote-agent-stack\agy-sessions\$workspaceKey.json"
+    if (Test-Path -LiteralPath $sessionStatePath -PathType Leaf) {
+        try {
+            $sessionRecord = Get-Content -LiteralPath $sessionStatePath -Raw | ConvertFrom-Json
+            $conversationId = [string]$sessionRecord.conversationId
+            if ($conversationId -cmatch "\A[A-Za-z0-9._-]{1,128}\z") {
+                $brainDir = Join-Path $appData "brain\$conversationId"
+                $convFile = Join-Path $appData "conversations\$conversationId.pb"
+                if ((Test-Path -LiteralPath $brainDir -PathType Container) -or
+                    (Test-Path -LiteralPath $convFile -PathType Leaf)) {
+                    [void]$childArguments.Add("--conversation")
+                    [void]$childArguments.Add($conversationId)
+                }
+            }
+        } catch {
+            # Ignore unreadable session cache and launch a fresh conversation.
+        }
+    }
+    if ($allowAll) {
+        [void]$childArguments.Add("--dangerously-skip-permissions")
+    }
+} elseif ($backend -eq "codex") {
     [void]$childArguments.Add("resume")
     [void]$childArguments.Add("--last")
     [void]$childArguments.Add("--cd")

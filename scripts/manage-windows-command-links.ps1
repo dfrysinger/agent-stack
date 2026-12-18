@@ -138,6 +138,7 @@ $commands = [ordered]@{
     "copilot-agent.cmd" = "copilot-agent"
     "claude-agent.cmd" = "claude-agent"
     "codex-agent.cmd" = "codex-agent"
+    "agy-agent.cmd" = "agy-agent"
 }
 $plans = New-Object System.Collections.Generic.List[object]
 $preflightFailed = $false

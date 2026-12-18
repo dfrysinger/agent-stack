@@ -3,6 +3,7 @@ param(
     [string]$CopilotWorkspaceBase,
     [string]$ClaudeWorkspaceBase,
     [string]$CodexWorkspaceBase,
+    [string]$AgyWorkspaceBase,
     [string]$Machine,
     [ValidateSet("true", "false")][string]$AllowAll,
     [ValidateSet("true", "false")][string]$MailboxIntegration,
@@ -190,6 +191,11 @@ if ([string]::IsNullOrWhiteSpace($CodexWorkspaceBase)) {
         "CODEX_WORKSPACE_BASE"
     ) (Join-Path $homePath "agent-workspaces\codex")
 }
+if ([string]::IsNullOrWhiteSpace($AgyWorkspaceBase)) {
+    $AgyWorkspaceBase = Get-ExistingProperty $existingConfig (
+        "AGY_WORKSPACE_BASE"
+    ) (Join-Path $homePath "agent-workspaces\agy")
+}
 $CopilotWorkspaceBase = Resolve-InstallDirectory $CopilotWorkspaceBase (
     "CopilotWorkspaceBase"
 )
@@ -198,6 +204,9 @@ $ClaudeWorkspaceBase = Resolve-InstallDirectory $ClaudeWorkspaceBase (
 )
 $CodexWorkspaceBase = Resolve-InstallDirectory $CodexWorkspaceBase (
     "CodexWorkspaceBase"
+)
+$AgyWorkspaceBase = Resolve-InstallDirectory $AgyWorkspaceBase (
+    "AgyWorkspaceBase"
 )
 
 if ([string]::IsNullOrWhiteSpace($Machine)) {
@@ -239,6 +248,7 @@ $codexBin = Resolve-ProviderBinary `
     -DefaultCommand "codex" `
     -PackageDirectoryPattern "OpenAI.Codex_*" `
     -ExecutableName "codex-x86_64-pc-windows-msvc.exe"
+$agyBin = [string](Get-ExistingProperty $existingConfig "AGY_BIN" "agy")
 $mailboxScriptsDir = [string](Get-ExistingProperty $existingConfig "MAILBOX_SCRIPTS_DIR" "")
 
 & $manager -Mode check -Launcher $launcher -BinDir $BinDir
@@ -250,6 +260,7 @@ foreach ($path in @(
     $CopilotWorkspaceBase,
     $ClaudeWorkspaceBase,
     $CodexWorkspaceBase,
+    $AgyWorkspaceBase,
     $configDir
 )) {
     New-Item -ItemType Directory -Path $path -Force | Out-Null
@@ -259,9 +270,11 @@ $config = [ordered]@{
     COPILOT_WORKSPACE_BASE = $CopilotWorkspaceBase
     CLAUDE_WORKSPACE_BASE = $ClaudeWorkspaceBase
     CODEX_WORKSPACE_BASE = $CodexWorkspaceBase
+    AGY_WORKSPACE_BASE = $AgyWorkspaceBase
     COPILOT_BIN = $copilotBin
     CLAUDE_BIN = $claudeBin
     CODEX_BIN = $codexBin
+    AGY_BIN = $agyBin
     AGENT_DIR_PREFIX = $agentDirPrefix
     ALLOW_ALL = $allowAllValue
     MAILBOX_INTEGRATION = $mailboxValue
@@ -326,7 +339,8 @@ if (-not $binAlreadyOnPath -and -not $pathAdded) {
 foreach ($provider in @(
     @{ Name = "copilot"; Command = $copilotBin },
     @{ Name = "claude"; Command = $claudeBin },
-    @{ Name = "codex"; Command = $codexBin }
+    @{ Name = "codex"; Command = $codexBin },
+    @{ Name = "agy"; Command = $agyBin }
 )) {
     if (Get-Command $provider.Command -ErrorAction SilentlyContinue) {
         Write-Host "  found: $($provider.Name) ($($provider.Command))"

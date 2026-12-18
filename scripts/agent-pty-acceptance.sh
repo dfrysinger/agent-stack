@@ -27,7 +27,7 @@ bash "$ROOT/scripts/manage-command-links.sh" \
 REAL_TMUX="$(command -v tmux)"
 ln -s "$REAL_TMUX" "$BIN_DIR/tmux"
 
-for backend in copilot claude codex grok; do
+for backend in copilot claude codex grok agy; do
   cat > "$BIN_DIR/$backend" <<EOF
 #!/usr/bin/env bash
 printf '$backend|%s|%s\n' "\$PWD" "\$*" >> "\$ACCEPT_LOG"
@@ -41,11 +41,13 @@ COPILOT_BASE="$TMP/copilot-workspace"
 CLAUDE_BASE="$TMP/claude-workspace"
 CODEX_BASE="$TMP/codex-workspace"
 GROK_BASE="$TMP/grok-workspace"
+AGY_BASE="$TMP/agy-workspace"
 
 run_candidate() {
-  env -u TMUX \
+  env -u TMUX -u MAILBOX_SCRIPTS_DIR -u MAILBOX_SELF_ADDRESS -u AGY_AGENT_STACK -u ANTIGRAVITY_APP_DATA_DIR \
     HOME="$HOME_DIR" \
     XDG_CONFIG_HOME="$TMP/config" \
+    XDG_STATE_HOME="$TMP/state" \
     PATH="$BIN_DIR:/usr/bin:/bin" \
     TERM=xterm-256color \
     TMUX_TMPDIR="$TMUX_TMPDIR" \
@@ -54,15 +56,17 @@ run_candidate() {
     CLAUDE_WORKSPACE_BASE="$TMP/claude-workspace" \
     CODEX_WORKSPACE_BASE="$TMP/codex-workspace" \
     GROK_WORKSPACE_BASE="$TMP/grok-workspace" \
+    AGY_WORKSPACE_BASE="$TMP/agy-workspace" \
     COPILOT_BIN="$BIN_DIR/copilot" \
     CLAUDE_BIN="$BIN_DIR/claude" \
     CODEX_BIN="$BIN_DIR/codex" \
     GROK_BIN="$BIN_DIR/grok" \
+    AGY_BIN="$BIN_DIR/agy" \
     SESSION_WARN_MB=0 \
     "$@"
 }
 
-for backend in copilot claude codex grok; do
+for backend in copilot claude codex grok agy; do
   : > "$LOG"
   run_candidate "$BIN_DIR/agent-stack" "$backend" pty
   canonical="$(cat "$LOG")"
@@ -114,8 +118,8 @@ if grep -Fq 'copilot|' "$LOG"; then
 fi
 echo "PTY PASS: matching legacy Copilot session reattached"
 
-run_candidate "$BIN_DIR/agent-stack" --help | grep -q 'agent-stack <copilot|claude|codex|grok|opencode> <Name>'
-for backend in copilot claude codex grok; do
+run_candidate "$BIN_DIR/agent-stack" --help | grep -q 'agent-stack <copilot|claude|codex|grok|opencode|agy> <Name>'
+for backend in copilot claude codex grok agy; do
   run_candidate "$BIN_DIR/agent-stack" "$backend" --help |
     grep -q "agent-stack $backend <Name>"
   run_candidate "$BIN_DIR/$backend-agent" --help |

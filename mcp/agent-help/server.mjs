@@ -71,7 +71,7 @@ function currentAgentName() {
         result.stdout.trim() !== process.env.AGENT_HELP_EXPECTED_SESSION) {
       throw new Error("tmux pane no longer belongs to the configured session");
     }
-    const name = sessionName.replace(/^(?:copilot|claude|codex|grok|opencode)-/, "");
+    const name = sessionName.replace(/^(?:copilot|claude|codex|grok|opencode|agy)-/, "");
     if (NATO_AGENT_NAMES.has(name)) return name;
   } catch {
     // Normalize all invalid session-name failures below.
